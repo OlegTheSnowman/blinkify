@@ -1,0 +1,172 @@
+"""Offline UI smoke test: builds the real window with a fake Spotify API.
+
+Catches crashes in the window, menus, views and commands without a network,
+a browser or a Spotify account. It cannot check real Spotify responses; run
+tests/live_check.py for that once you are signed in.
+"""
+
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import wx  # noqa: E402
+
+from blinkify import app as appmod  # noqa: E402
+from blinkify.config import Config  # noqa: E402
+
+T = lambda n, a="Art": {"type": "track", "uri": f"spotify:track:{n}", "id": n, "name": f"Song {n}",  # noqa: E731
+                         "artists": [{"name": a, "id": "a1", "uri": "spotify:artist:a1"}],
+                         "album": {"name": "Alb", "id": "al1", "uri": "spotify:album:al1", "type": "album"},
+                         "duration_ms": 200000}
+
+
+def page(items, total=None, nxt=None):
+    return {"items": items, "total": total if total is not None else len(items), "next": nxt}
+
+
+class FakeApi:
+    calls = []
+    blocked_until = 0.0
+
+    def __getattr__(self, name):
+        def f(*a, **k):
+            self.calls.append((name, a))
+            return None
+        return f
+
+    def playback(self):
+        return {"is_playing": True, "progress_ms": 61000, "item": T("1"), "shuffle_state": False,
+                "repeat_state": "off", "device": {"id": "d1", "name": "Desk", "volume_percent": 40},
+                "context": {"type": "playlist"}}
+
+    def library_contains(self, uris):
+        return [True for _ in uris]
+
+    def my_playlists(self, offset=0):
+        return page([{"type": "playlist", "id": "p1", "uri": "spotify:playlist:p1", "name": "Mine",
+                      "owner": {"id": "u", "display_name": "Me"}, "items": {"total": 3}}])
+
+    def playlist_items(self, pid, offset=0):
+        return page([{"item": T("1")}, {"item": None}, {"item": T("2")}], total=150, nxt="x")
+
+    def saved(self, kind, offset=0):
+        return page([{"added_at": "x", "track": T(str(offset + i))} for i in range(50)], total=120, nxt="x")
+
+    def search(self, q, types, offset=0, limit=10):
+        return {t + "s": page([T("s1")] if t == "track" else [], total=40 if t == "track" else 0) for t in types}
+
+    def queue(self):
+        return {"currently_playing": T("1"), "queue": [T("2"), T("3")]}
+
+    def devices(self):
+        return [{"id": "d1", "name": "Desk", "type": "Computer", "is_active": True, "volume_percent": 40}]
+
+    def followed_artists(self, after=None):
+        return {"items": [{"type": "artist", "id": "a1", "uri": "spotify:artist:a1", "name": "Art"}],
+                "next": None, "cursors": {"after": None}, "total": 1}
+
+
+def cover_test():
+    img = wx.Image(1200, 900)
+    path = os.path.join(tempfile.mkdtemp(), "c.png")
+    img.SaveFile(path, wx.BITMAP_TYPE_PNG)
+    data = appmod.jpeg_for_cover(path)
+    return len(data) if data else None
+
+
+def main():
+    errors = []
+    sys.excepthook = lambda *a: errors.append(a)
+    app = wx.App(False)
+    cfg = Config(os.path.join(tempfile.mkdtemp(), "c.json"))
+    # The real hidden player starts too, so the test proves the app still exits
+    # with it running. Its token request fails on purpose (no real sign-in).
+    cfg.update(client_id="x" * 32, start_local_player=True, media_keys=False, speech=False)
+    appmod.MainFrame.startup = lambda self: None
+    f = appmod.MainFrame(cfg)
+    f.api = FakeApi()
+
+    def no_token(force_refresh=False):
+        raise RuntimeError("offline test: no token")
+    f.auth.access_token = no_token
+    f.Show()
+    log = []
+
+    def rows(lst):
+        return [lst.list.GetItemText(i) for i in range(lst.list.GetItemCount())]
+
+    steps = []
+
+    def step(fn):
+        steps.append(fn)
+
+    step(lambda: f._got_me({"id": "u", "display_name": "Test"}))
+    step(lambda: log.append(("library root", rows(f.library))))
+    step(lambda: f.activate(f.library, f.library.view, 0, f.library.view.entries[0]))  # Playlists
+    step(lambda: log.append(("playlists", rows(f.library))))
+    step(lambda: f.activate(f.library, f.library.view, 0, f.library.view.entries[0]))  # open playlist
+    step(lambda: log.append(("playlist", rows(f.library), f.library.view.editable)))
+    step(lambda: (f.library.list.Select(2), f.library.list.Focus(2), f.cmd_move(f.library, -1)))
+    step(lambda: log.append(("after move", rows(f.library))))
+    step(lambda: f.cmd_remove_from_playlist(f.library))
+    step(lambda: log.append(("after remove", rows(f.library))))
+    step(lambda: f.cmd_undo_remove())
+    step(lambda: log.append(("after undo", rows(f.library))))
+    step(lambda: f.library.back())
+    step(lambda: f.library.back())
+    step(lambda: f.activate(f.library, f.library.view, 1, f.library.view.entries[1]))  # liked songs
+    step(lambda: log.append(("liked", len(rows(f.library)), rows(f.library)[-1])))
+    step(lambda: f.library.load_more())
+    step(lambda: log.append(("liked more", len(rows(f.library)), rows(f.library)[-1])))
+    step(lambda: f.play_from(f.library.view, 3))
+    step(lambda: (f.query.SetValue("hello"), f.do_search()))
+    step(lambda: log.append(("search", rows(f.search_list))))
+    step(lambda: f.goto_tab(3))
+    step(lambda: log.append(("queue", rows(f.queue_list))))
+    step(lambda: f.goto_tab(4))
+    step(lambda: log.append(("devices", rows(f.devices_list))))
+    step(lambda: f.poll())
+    step(lambda: log.append(("now", f.now.info.GetValue(), f.now.like_btn.GetLabel())))
+    step(lambda: (f.cmd_seek_relative(1), f.cmd_volume_step(1), f.cmd_toggle_shuffle(), f.cmd_cycle_repeat(),
+                  f.cmd_next(), f.cmd_play_pause()))
+    step(lambda: f.cmd_go_artist(f.now.current_entry()))
+    step(lambda: log.append(("artist", rows(f.library))))
+    step(lambda: f.cmd_go_album(f.now.current_entry()))
+    step(lambda: log.append(("album", f.library.view.title)))
+    step(lambda: log.append(("player info", f.player_info.GetValue(), f.player.running)))
+    step(lambda: log.append(("cover jpeg bytes", cover_test())))
+
+    accels = []
+    bar = f.GetMenuBar()
+    for mi in range(bar.GetMenuCount()):
+        for item in bar.GetMenu(mi).GetMenuItems():
+            if "\t" in item.GetItemLabel():
+                acc = item.GetAccel()
+                accels.append((item.GetItemLabel().split("\t")[1], acc.ToString() if acc else "NONE"))
+
+    def run_steps(i=0):
+        if i < len(steps):
+            try:
+                steps[i]()
+            except Exception:  # noqa: BLE001
+                import traceback
+                errors.append(traceback.format_exc())
+            wx.CallLater(250, run_steps, i + 1)
+        else:
+            f.Close()
+    wx.CallLater(300, run_steps)
+    app.MainLoop()
+    for entry in log:
+        print(entry)
+    print("accels", [a for a in accels if a[1] == "NONE" or not a[1]], len(accels))
+    print("calls", [c[0] for c in FakeApi.calls])
+    print("ERRORS", len(errors))
+    for e in errors:
+        print(e)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
