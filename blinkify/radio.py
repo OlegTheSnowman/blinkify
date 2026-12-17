@@ -53,6 +53,9 @@ THEMES = {
 }
 
 MAX_PER_ARTIST = 2
+# Only for these do song titles really carry the theme ("Last Christmas"), so a
+# title search helps. For "study" or "chill" it finds songs literally named Study.
+TITLE_THEMES = {"christmas", "halloween"}
 
 
 def _norm(text):
@@ -138,12 +141,13 @@ class Radio:
                                {a.get("id") for a in t.get("artists") or []} & seed_artist_ids for t in items)
                 theme_pl = bool(detect_themes(pl.get("name"), pl.get("description")) and
                                 set(detect_themes(pl.get("name"), pl.get("description"))) & set(themes))
-                weight = 1.0 + (1.0 if has_seed else 0) + (0.8 if theme_pl else 0)
+                # A playlist that shares neither the artist nor the theme says little.
+                weight = (1.0 if has_seed or theme_pl else 0.3) + (1.0 if has_seed else 0) + (0.8 if theme_pl else 0)
                 for t in items:
                     add(t, weight)
 
         # 2. Theme words straight into track search.
-        for theme in themes[:2]:
+        for theme in [t for t in themes[:2] if t in TITLE_THEMES]:
             for offset in (0, 10, 20):
                 res = self._safe(self.api.search, theme, ["track"], offset, 10, default={}) or {}
                 for t in (res.get("tracks") or {}).get("items") or []:
@@ -179,12 +183,13 @@ class Radio:
         skip = set(exclude) | {seed.get("uri")}
         skip |= {(x.get("track") or {}).get("uri") for x in recent.get("items", [])}
         seen_songs = {_song_key(seed)}
+        seed_title = _song_key(seed).split("|")[0]   # same title by someone else: a cover or a namesake
         per_artist = {}
         ranked = sorted(scores, key=lambda u: scores[u] + random.random() * 0.5, reverse=True)
         out = []
         for uri in ranked:
             t = tracks[uri]
-            if uri in skip or _song_key(t) in seen_songs:
+            if uri in skip or _song_key(t) in seen_songs or _song_key(t).split("|")[0] == seed_title:
                 continue
             artist = ((t.get("artists") or [{}])[0]).get("id")
             limit = 1 if artist in seed_artist_ids else MAX_PER_ARTIST
