@@ -12,7 +12,8 @@ from blinkify.api import Spotify, SpotifyError
 from blinkify.auth import Auth, AuthError
 from blinkify.config import Config
 from blinkify.itemlist import ItemList
-from blinkify.models import Entry, View, entry_from, fmt_ms, item_count, names, paged, parse_link, section, static
+from blinkify.models import (Entry, View, entry_from, fmt_ms, item_count, names, paged, parse_link, section, static,
+                             unique_songs)
 from blinkify.nowplaying import REPEAT_STATES, NowPlaying
 from blinkify.radio import Radio
 from blinkify.webplayer import DEVICE_NAME, WebPlayer
@@ -70,6 +71,7 @@ class MainFrame(wx.Frame):
         super().__init__(None, title=APP_NAME, size=(980, 680))
         self.config = config
         speech.enabled = config["speech"]
+        speech.allowed = lambda: not self.closing and not self.IsIconized() and wx.GetApp().IsActive()
         self.auth = Auth(config)
         self.api = Spotify(self.auth)
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
@@ -707,7 +709,9 @@ class MainFrame(wx.Frame):
         self.announce_next = True
         self.last_uri = None
         total = (view.total or len(view.entries)) - index if ctx else len(uris)
-        self.session = {"total": max(1, total), "played": set(), "name": view.title}
+        # The last song is known when everything is loaded (or for a plain list).
+        last = uris[-1] if uris and (not ctx or view.next_cursor is None) else None
+        self.session = {"total": max(1, total), "played": set(), "name": view.title, "last": last}
         self.run(job, ok=lambda _: (self.status(f"Playing {e.name}"), self.poll_later(400)))
 
     def cmd_play_item(self, entry):
@@ -716,8 +720,11 @@ class MainFrame(wx.Frame):
         if entry.playable_context:
             self.announce_next = True
             o = entry.obj or {}
-            total = o.get("total_tracks") or item_count(o) if entry.kind in ("album", "playlist") else None
-            self.session = {"total": total, "played": set(), "name": entry.name} if total else None
+            if entry.kind in ("album", "playlist"):
+                total = o.get("total_tracks") or item_count(o)
+            else:
+                total = 10 if entry.kind == "artist" else None   # an artist plays their top 10
+            self.session = {"total": total, "played": set(), "name": entry.name, "last": None} if total else None
             self.run(lambda: self._play(context_uri=entry.uri),
                      ok=lambda _: (self.status(f"Playing {entry.name}"), self.poll_later(400)))
         elif entry.playable_item:
@@ -983,8 +990,8 @@ class MainFrame(wx.Frame):
             return section(label, lambda: View(f"{name}: {label}",
                                                paged(lambda off: self.api.artist_albums(aid, group, off))))
         rows = [
-            section("Popular tracks", lambda: View(f"{name}: popular tracks", paged(
-                lambda off: self.api.search(f'artist:"{name}"', ["track"], off).get("tracks")))),
+            section("Popular tracks", lambda: View(f"{name}: popular tracks", unique_songs(paged(
+                lambda off: self.api.search(f'artist:"{name}"', ["track"], off).get("tracks"))))),
             albums("Albums", "album"),
             albums("Singles and EPs", "single"),
             albums("Appears on", "appears_on"),
@@ -1276,7 +1283,8 @@ class MainFrame(wx.Frame):
 
         def ok(res):
             tracks, reason = res
-            self.session = {"total": len(tracks) + 1, "played": set(), "name": name or entry.name}
+            self.session = {"total": len(tracks) + 1, "played": set(), "name": name or entry.name,
+                            "last": tracks[-1]["uri"]}
             self.status(f"Radio from {entry.name}: {len(tracks)} songs, based on {reason}.", speak=True)
             self.poll_later(500)
         self.announce_next = False
@@ -1289,8 +1297,9 @@ class MainFrame(wx.Frame):
             return
         if not state.get("is_playing") or state.get("repeat_state", "off") != "off" or item.get("type") != "track":
             return
-        remaining = int(item.get("duration_ms") or 0) - int(state.get("progress_ms") or 0)
-        if remaining > 25000 or len(s["played"]) < s["total"] or s.get("extended_for") == item.get("uri"):
+        # As soon as the last song starts (skipping fast never reaches its end).
+        at_last = (not state.get("shuffle_state") and s.get("last") == item.get("uri")) or len(s["played"]) >= s["total"]
+        if not at_last or s.get("extended_for") == item.get("uri"):
             return
         s["extended_for"] = item.get("uri")
         self._radio_busy = True
@@ -1307,7 +1316,7 @@ class MainFrame(wx.Frame):
             self._radio_busy = False
             tracks, reason = res
             if tracks:
-                self.session = {"total": len(tracks), "played": set(), "name": name}
+                self.session = {"total": len(tracks), "played": set(), "name": name, "last": tracks[-1]["uri"]}
                 self.status(f"Radio: queued {len(tracks)} similar songs, based on {reason}.")
 
         def fail(_e):

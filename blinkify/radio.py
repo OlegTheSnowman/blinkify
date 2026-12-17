@@ -21,6 +21,7 @@ import random
 import re
 
 from blinkify.api import SpotifyError
+from blinkify.models import song_key as _song_key
 
 # Words that name a mood, season, scene or style strongly enough to steer the mix.
 THEMES = {
@@ -60,13 +61,6 @@ TITLE_THEMES = {"christmas", "halloween"}
 
 def _norm(text):
     return re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower())
-
-
-def _song_key(track):
-    """Same song in different versions (remaster, live) counts once."""
-    name = re.sub(r"\s*[-(\[].*$", "", (track.get("name") or "").lower()).strip()
-    first = ((track.get("artists") or [{}])[0].get("name") or "").lower()
-    return f"{name}|{first}"
 
 
 def detect_themes(*texts):

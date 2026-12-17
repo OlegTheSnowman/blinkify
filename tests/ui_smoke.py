@@ -184,7 +184,7 @@ def main():
     step(lambda: None)
     step(lambda: log.append(("radio start", [c[0] for c in FakeApi.calls if c[0] in ("play", "add_to_queue")],
                              f.session and f.session["total"])))
-    step(lambda: (FakeApi.calls.clear(), f.session.update(total=1, played={"spotify:track:1"}),
+    step(lambda: (FakeApi.calls.clear(), f.session.update(total=50, played=set(), last="spotify:track:1"),
                   f.maybe_extend_radio({"is_playing": True, "progress_ms": 190000, "repeat_state": "off"}, T("1"))))
     step(lambda: None)
     step(lambda: log.append(("radio extend", sum(1 for c in FakeApi.calls if c[0] == "add_to_queue"))))

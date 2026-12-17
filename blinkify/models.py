@@ -162,6 +162,32 @@ def paged(fetch_page, album=None, placeholders=False):
     return fetch
 
 
+def song_key(track):
+    """Same song in different versions (remaster, live, radio edit) gives one key."""
+    import re
+    name = re.sub(r"\s*[-(\[].*$", "", (track.get("name") or "").lower()).strip()
+    first = ((track.get("artists") or [{}])[0].get("name") or "").lower()
+    return f"{name}|{first}"
+
+
+def unique_songs(fetch):
+    """Wraps a View.fetch so each song appears once across all its pages."""
+    seen = set()
+
+    def f(cursor):
+        if not cursor:
+            seen.clear()
+        items, nxt, _total = fetch(cursor)
+        out = []
+        for e in items:
+            key = song_key(e.obj) if e.kind == "track" and e.obj else e.uri
+            if key not in seen:
+                seen.add(key)
+                out.append(e)
+        return out, nxt, None
+    return f
+
+
 def static(entries):
     def fetch(_cursor):
         return list(entries), None, len(entries)
