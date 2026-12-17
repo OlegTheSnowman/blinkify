@@ -1,0 +1,73 @@
+# Blinkify
+
+I wanted to play Spotify without fighting its web interface, so I made Blinkify. It's a plain Windows app with real buttons, real lists and keyboard shortcuts for everything, and it works well with NVDA and other screen readers. It doesn't need the Spotify app or a browser tab either. The sound comes from Spotify's own Web Playback SDK running in a hidden window inside Blinkify, and everything else goes through Spotify's official Web API, so nothing here bends their rules. One catch: Spotify only lets Premium accounts control playback from apps like this.
+
+## What it does
+
+**Plays music by itself.** Blinkify shows up as a device called "Blinkify" in your Spotify device list. You can still send playback to your phone or a speaker from the Devices tab whenever you like.
+
+**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each.
+
+**Your library.** Playlists, liked songs, saved albums, artists you follow, podcasts, saved episodes, audiobooks, your top tracks and artists, and what you played recently.
+
+**Playlist editing.** Make new playlists, rename them, change the description and cover, add songs, remove them and move them around. If you delete a song by accident, Ctrl+Z puts it back.
+
+**Queue and devices.** See what's coming up, add to the queue, and move playback between devices.
+
+**Updates itself.** When a new version is out on GitHub, Blinkify asks if you want it, downloads it and restarts. Your settings stay put.
+
+## Getting it running
+
+Download Blinkify-win64.zip from the Releases page and unzip it anywhere you like, a USB stick included. Then run Blinkify.exe. It's portable: whatever it saves goes in a data folder next to the exe, and nothing goes into the registry.
+
+The first time, Blinkify asks you to make a free app on the Spotify developer dashboard. That sounds worse than it is: you click a button, make the app, then paste back one code. The dialog walks you through it. You add the redirect URI `http://127.0.0.1:8754/callback`, tick Web API and Web Playback SDK, and copy the Client ID into Blinkify. Your browser opens once for the Spotify sign-in, and after that Blinkify remembers you.
+
+Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 10 and 11 almost always have it already. If yours doesn't, Blinkify tells you, and you can still play on your other devices.
+
+## Keyboard
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl+1 to Ctrl+5 | Now playing, Search, Library, Queue, Devices |
+| Ctrl+F | Jump to the search box |
+| Ctrl+P | Play or pause |
+| Ctrl+Period, Ctrl+Comma | Next track, previous track |
+| Ctrl+Shift+Period, Ctrl+Shift+Comma | Seek forward, seek back |
+| Ctrl+Shift+Up, Ctrl+Shift+Down | Volume up, volume down |
+| Ctrl+H | Shuffle on or off |
+| Ctrl+R | Repeat: off, all, one |
+| Ctrl+G | Go to a time, like 1:30 |
+| Ctrl+I | Say what's playing |
+| Ctrl+L | Save or remove the current track |
+| Ctrl+Shift+L | Add the current track to a playlist |
+| Ctrl+Shift+D | Play on this computer |
+| Enter | Open an album, artist or playlist, or play a track |
+| Ctrl+Enter | Play an album, artist, playlist or podcast without opening it |
+| Backspace or Alt+Left | Go back |
+| Ctrl+Q | Add to the queue |
+| Ctrl+S | Save or remove from your library, follow or unfollow |
+| Ctrl+Shift+A | Add to a playlist |
+| Ctrl+Shift+R | Go to the artist |
+| Ctrl+Shift+M | Go to the album or podcast |
+| Ctrl+Shift+C | Copy the Spotify link |
+| Applications key | Every action for the selected row |
+| Delete | Remove a song from your own playlist |
+| Ctrl+Z | Put the removed song back |
+| Alt+Up, Alt+Down | Move a song within your playlist |
+| Ctrl+N | New playlist |
+| F5 | Refresh |
+| F1 | The full shortcut list |
+
+The play, next and previous media keys work even while Blinkify sits in the background. If another app needs them, you can switch that off in Settings.
+
+## What it can't do
+
+In 2026 Spotify cut a few things from the API for personal apps. Blinkify can't show artist top tracks, new releases, browse categories, other people's profiles or recommendations, and it can't download for offline listening. For an artist's popular tracks it runs a search instead, which gets surprisingly close.
+
+## Running from source
+
+You need Python 3.12 or newer. Run `pip install -r requirements.txt`, then `python -m blinkify`. From source, settings go to `%APPDATA%\Blinkify` rather than a data folder. `python build.py` builds the portable app and the release zip.
+
+## Tests
+
+`python tests/test_offline.py` checks the Spotify client and the sign-in against faked answers. `python tests/run_hidden.py tests/ui_smoke.py` opens the whole window on a separate hidden desktop and clicks through the main actions with a fake Spotify. You won't see any windows, and your screen reader won't announce anything. The built-in player can't start on a hidden desktop, so test that one in a normal session. `python tests/live_check.py` makes read-only calls to the real Spotify with your saved sign-in, and tells you if any of them fail.
