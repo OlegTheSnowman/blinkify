@@ -25,17 +25,18 @@ HELP_TEXT = """Blinkify keyboard shortcuts
 
 Tabs
 Ctrl+1 Now playing, Ctrl+2 Search, Ctrl+3 Library, Ctrl+4 Queue, Ctrl+5 Devices.
-Ctrl+F puts you in the search box. Ctrl+Tab also moves between tabs.
+Ctrl+L puts you in the search box. Ctrl+Tab also moves between tabs.
+In Search, changing the type or the year runs the search again right away.
 
 Playback (work from anywhere in the window)
-Ctrl+P play or pause.
-Ctrl+Period next track, Ctrl+Comma previous track.
-Ctrl+Shift+Period seek forward, Ctrl+Shift+Comma seek back (step set in Settings).
-Ctrl+Shift+Up and Ctrl+Shift+Down change the volume.
+Escape plays or pauses.
+Alt+Right next track, Alt+Left previous track.
+Alt+Shift+Right seek forward, Alt+Shift+Left seek back (step set in Settings).
+Alt+Up and Alt+Down change the volume.
 Ctrl+H turns shuffle on or off. Ctrl+R cycles repeat: off, all, one.
 Ctrl+G jumps to a time you type, like 1:30.
 Ctrl+I says what is playing and where it is.
-Ctrl+L saves or removes the current track from your library.
+Ctrl+Shift+S saves or removes the current track from your library.
 Ctrl+Shift+L adds the current track to a playlist.
 Ctrl+Shift+D moves playback to this computer (the built-in player).
 The play, next and previous media keys work even when Blinkify is in the background.
@@ -43,7 +44,7 @@ The play, next and previous media keys work even when Blinkify is in the backgro
 In any list
 Enter opens an album, artist, playlist, podcast or section, and plays a track or episode.
 Ctrl+Enter plays the selected album, artist, playlist or podcast without opening it.
-Backspace or Alt+Left goes back. F5 refreshes.
+Backspace goes back. F5 refreshes.
 Ctrl+Q adds to the queue. Ctrl+S saves or removes from your library (follows or unfollows artists and playlists).
 Ctrl+Shift+A adds to a playlist. Ctrl+Shift+R goes to the artist, Ctrl+Shift+M to the album or podcast.
 Ctrl+Shift+C copies the Spotify link.
@@ -51,7 +52,7 @@ The Applications key or Shift+F10 opens a menu with every action for the selecte
 
 In your own playlists
 Delete removes the selected song. Ctrl+Z puts the last removed song back.
-Alt+Up and Alt+Down move the selected song.
+Ctrl+Shift+Up and Ctrl+Shift+Down move the selected song.
 Ctrl+N makes a new playlist. The Playlist menu edits the name, description and cover.
 
 What Spotify does not allow apps to do (so Blinkify cannot)
@@ -79,6 +80,13 @@ class MainFrame(wx.Frame):
         self.editable_playlists = None
         self.hotkeys = []
         self._poll_soon = None
+        self._vol_sync = None
+        self._page_vol = None
+        self._vol_target = None
+        self._vol_hold_until = 0.0
+        self._vol_inflight = False
+        self._vol_again = False
+        self._search_timer = None
         self._build_ui()
         self._build_menus()
         self.CreateStatusBar()
@@ -109,7 +117,12 @@ class MainFrame(wx.Frame):
         self.search_type.SetSelection(0)
         row.Add(self.search_type, 0, wx.RIGHT, 8)
         go = wx.Button(sp, label="&Search")
-        row.Add(go)
+        row.Add(go, 0, wx.RIGHT, 8)
+        row.Add(wx.StaticText(sp, label="&Year:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.search_year = wx.TextCtrl(sp, size=(90, -1))
+        self.search_year.SetName("Year, like 2020 or 1990-1999")
+        self.search_year.SetHint("2020 or 1990-1999")
+        row.Add(self.search_year)
         self.search_list = ItemList(sp, self, "Search results")
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(row, 0, wx.EXPAND | wx.ALL, 6)
@@ -117,6 +130,9 @@ class MainFrame(wx.Frame):
         sp.SetSizer(s)
         self.query.Bind(wx.EVT_TEXT_ENTER, lambda e: self.do_search())
         go.Bind(wx.EVT_BUTTON, lambda e: self.do_search())
+        # Filters apply as soon as they change, keeping focus where it is.
+        self.search_type.Bind(wx.EVT_CHOICE, lambda e: self.search_soon(300))
+        self.search_year.Bind(wx.EVT_TEXT, lambda e: self.search_soon(700))
 
         self.library = ItemList(self.book, self, "Library")
         self.queue_list = ItemList(self.book, self, "Queue")
@@ -173,19 +189,19 @@ class MainFrame(wx.Frame):
             ("E&xit", self.Close),
         ])
         menu("&Playback", [
-            ("&Play or pause\tCtrl+P", self.cmd_play_pause),
-            ("&Next track\tCtrl+.", self.cmd_next),
-            ("Pre&vious track\tCtrl+,", self.cmd_previous),
-            ("Seek &forward\tCtrl+Shift+.", lambda: self.cmd_seek_relative(1)),
-            ("Seek &back\tCtrl+Shift+,", lambda: self.cmd_seek_relative(-1)),
-            ("Volume &up\tCtrl+Shift+Up", lambda: self.cmd_volume_step(1)),
-            ("Volume &down\tCtrl+Shift+Down", lambda: self.cmd_volume_step(-1)),
+            ("&Play or pause\tEsc", self.cmd_play_pause),
+            ("&Next track\tAlt+Right", self.cmd_next),
+            ("Pre&vious track\tAlt+Left", self.cmd_previous),
+            ("Seek &forward\tAlt+Shift+Right", lambda: self.cmd_seek_relative(1)),
+            ("Seek &back\tAlt+Shift+Left", lambda: self.cmd_seek_relative(-1)),
+            ("Volume &up\tAlt+Up", lambda: self.cmd_volume_step(1)),
+            ("Volume &down\tAlt+Down", lambda: self.cmd_volume_step(-1)),
             ("&Shuffle on or off\tCtrl+H", self.cmd_toggle_shuffle),
             ("&Repeat mode\tCtrl+R", self.cmd_cycle_repeat),
             ("&Go to time...\tCtrl+G", self.cmd_go_to_time),
             None,
             ("&What is playing\tCtrl+I", self.cmd_announce),
-            ("Save current track to &library\tCtrl+L", lambda: self.cmd_toggle_save(self.now.current_entry())),
+            ("Save current track to &library\tCtrl+Shift+S", lambda: self.cmd_toggle_save(self.now.current_entry())),
             ("Add current track to pla&ylist...\tCtrl+Shift+L", lambda: self.cmd_add_to_playlist(self.now.current_entry())),
             ("Play on this &computer\tCtrl+Shift+D", self.cmd_play_here),
         ])
@@ -211,9 +227,9 @@ class MainFrame(wx.Frame):
             ("&Library\tCtrl+3", lambda: self.goto_tab(2)),
             ("&Queue\tCtrl+4", lambda: self.goto_tab(3)),
             ("&Devices\tCtrl+5", lambda: self.goto_tab(4)),
-            ("Search bo&x\tCtrl+F", self.focus_search),
+            ("Search bo&x\tCtrl+L", self.focus_search),
             None,
-            ("Go &back\tAlt+Left", self.cmd_back),
+            ("Go &back (Backspace)", self.cmd_back),
             ("&Refresh\tF5", self.cmd_refresh),
         ])
         menu("&Help", [
@@ -378,6 +394,7 @@ class MainFrame(wx.Frame):
     def on_player_event(self, msg):
         kind = msg.get("type")
         if kind == "ready":
+            self.configure_player()
             self.set_player_info(f"Ready. It shows up as {DEVICE_NAME} in the device list.")
             self.status("Built-in player is ready.")
             if self.book.GetSelection() == 4:
@@ -405,6 +422,10 @@ class MainFrame(wx.Frame):
                 info = text or "Unknown problem."
             self.set_player_info(info)
             self.status("Built-in player: " + info, speak=k != "playback_error")
+
+    def configure_player(self):
+        smooth = "true" if self.config["smooth_controls"] else "false"
+        self.player.run_js(f"configure({{smooth: {smooth}, fade: {int(self.config['fade_seconds']) * 1000}}})")
 
     def cmd_play_here(self):
         if not self.player.device_id:
@@ -441,7 +462,19 @@ class MainFrame(wx.Frame):
         event.Skip()
 
     def on_state(self, state):
+        dev = (state or {}).get("device") or {}
+        if self.volume_held() and dev:
+            if dev.get("volume_percent") == self._vol_target and not self._vol_inflight:
+                self._vol_hold_until = 0.0   # Spotify has caught up
+            else:
+                dev["volume_percent"] = self._vol_target   # stale report: keep what the user chose
         self.now.update(state)
+        # Keep the page's base volume in step with Spotify (say, changed from a phone).
+        if self.local_active() and dev.get("volume_percent") is not None and not self.volume_held():
+            vol = int(dev["volume_percent"])
+            if vol != self._page_vol:
+                self._page_vol = vol
+                self.player.run_js(f"setBase({vol / 100:.2f})")
         item = (state or {}).get("item")
         uri = item.get("uri") if item else None
         if uri != self.last_uri:
@@ -482,23 +515,49 @@ class MainFrame(wx.Frame):
     def _cmd(self, fn, *args, say=None):
         self.run(fn, *args, ok=lambda _: (say and self.status(say, speak=True), self.poll_later(350)))
 
+    def local_active(self):
+        """True when the built-in player is the device playing now. Commands then
+        go straight to it, which is instant, instead of through Spotify's servers."""
+        dev = ((self.now.state or {}).get("device") or {}).get("id")
+        return bool(dev and dev == self.player.device_id and self.player.running)
+
+    def _local(self, js, say=None):
+        self.player.run_js(js)
+        if say:
+            self.status(say, speak=True)
+        self.poll_later(400)
+
     def cmd_play_pause(self):
         st = self.now.state
-        if st and st.get("is_playing"):
+        playing = bool(st and st.get("is_playing"))
+        if self.local_active():
+            if st:
+                st["is_playing"] = not playing
+            self._local("pause()" if playing else "resume()", say="Paused" if playing else "Playing")
+        elif playing:
             self._cmd(self.api.pause, say="Paused")
         else:
             self._cmd(self._resume, say="Playing")
 
     def cmd_next(self):
         self.announce_next = True
-        self._cmd(self.api.next)
+        if self.local_active():
+            self._local("nextTrack()")
+        else:
+            self._cmd(self.api.next)
 
     def cmd_previous(self):
         self.announce_next = True
-        self._cmd(self.api.previous)
+        if self.local_active():
+            self._local("previousTrack()")
+        else:
+            self._cmd(self.api.previous)
 
-    def cmd_seek(self, ms):
-        self._cmd(self.api.seek, ms)
+    def cmd_seek(self, ms, say=None):
+        if self.local_active():
+            self._local(f"seek({int(ms)})", say=say)
+        else:
+            self._cmd(self.api.seek, ms, say=say)
 
     def cmd_seek_relative(self, direction):
         st = self.now.state
@@ -507,7 +566,7 @@ class MainFrame(wx.Frame):
             return
         target = max(0, int(st.get("progress_ms") or 0) + direction * int(self.config["seek_seconds"]) * 1000)
         st["progress_ms"] = target
-        self._cmd(self.api.seek, target, say=fmt_ms(target))
+        self.cmd_seek(target, say=fmt_ms(target))
 
     def cmd_go_to_time(self):
         text = dialogs.ask_text(self, "Go to time", "Time to jump to, like 1:30 or 90:")
@@ -517,20 +576,58 @@ class MainFrame(wx.Frame):
         if ms is None:
             self.status("That is not a time. Use minutes and seconds, like 1:30.", speak=True)
             return
-        self._cmd(self.api.seek, ms, say=f"Jumped to {fmt_ms(ms)}")
+        self.cmd_seek(ms, say=f"Jumped to {fmt_ms(ms)}")
+
+    def volume_held(self):
+        """True for a few seconds after a volume change, until Spotify reports it back."""
+        return self._vol_target is not None and time.time() < self._vol_hold_until
 
     def cmd_volume(self, percent, say=False):
-        self._cmd(self.api.volume, percent, say=f"Volume {percent}" if say else None)
+        percent = max(0, min(100, int(percent)))
+        self._vol_target = percent
+        self._vol_hold_until = time.time() + 4
+        dev = (self.now.state or {}).get("device")
+        if dev is not None:
+            dev["volume_percent"] = percent
+        if say:
+            self.status(f"Volume {percent}", speak=True)
+        local = self.local_active()
+        if local:
+            # Instant in the built-in player; Spotify is told once the keys stop.
+            self.player.run_js(f"setBase({percent / 100:.2f})")
+            self._page_vol = percent
+        if self._vol_sync:
+            self._vol_sync.Stop()
+        self._vol_sync = wx.CallLater(500 if local else 100, self._send_volume)
+
+    def _send_volume(self):
+        """One volume request at a time, always with the newest value, so quick
+        key presses can never land out of order and undo each other."""
+        if self._vol_inflight:
+            self._vol_again = True
+            return
+        self._vol_inflight = True
+        value = self._vol_target
+
+        def done(_=None):
+            self._vol_inflight = False
+            self._vol_hold_until = max(self._vol_hold_until, time.time() + 2)
+            if self._vol_again or value != self._vol_target:
+                self._vol_again = False
+                self._send_volume()
+
+        def fail(_err):
+            done()
+            return False
+        self.run(self.api.volume, value, ok=done, fail=fail)
 
     def cmd_volume_step(self, direction):
         dev = (self.now.state or {}).get("device") or {}
-        current = dev.get("volume_percent")
+        current = self._vol_target if self.volume_held() else dev.get("volume_percent")
         if current is None:
             self.status("This device does not report its volume.", speak=True)
             return
-        target = max(0, min(100, int(current) + direction * int(self.config["volume_step"])))
-        dev["volume_percent"] = target
-        self.cmd_volume(target, say=True)
+        self.cmd_volume(int(current) + direction * int(self.config["volume_step"]), say=True)
 
     def cmd_shuffle(self, state):
         self._cmd(self.api.shuffle, state, say=f"Shuffle {'on' if state else 'off'}")
@@ -793,8 +890,8 @@ class MainFrame(wx.Frame):
             if v and v.editable and entry.playable_item:
                 m.AppendSeparator()
                 add("Remove from this playlist\tDelete", lambda: self.cmd_remove_from_playlist(panel))
-                add("Move up\tAlt+Up", lambda: self.cmd_move(panel, -1))
-                add("Move down\tAlt+Down", lambda: self.cmd_move(panel, 1))
+                add("Move up\tCtrl+Shift+Up", lambda: self.cmd_move(panel, -1))
+                add("Move down\tCtrl+Shift+Down", lambda: self.cmd_move(panel, 1))
             if entry.kind == "playlist" and self.owns(entry.obj):
                 add("Edit name and description...", lambda: self.cmd_edit_playlist(entry.obj))
                 add("Change cover image...", lambda: self.cmd_playlist_cover(entry.obj))
@@ -807,7 +904,7 @@ class MainFrame(wx.Frame):
         if key == wx.WXK_DELETE and mods == wx.MOD_NONE:
             self.cmd_remove_from_playlist(panel)
             return True
-        if key in (wx.WXK_UP, wx.WXK_DOWN) and mods == wx.MOD_ALT:
+        if key in (wx.WXK_UP, wx.WXK_DOWN) and mods == (wx.MOD_CONTROL | wx.MOD_SHIFT):
             self.cmd_move(panel, -1 if key == wx.WXK_UP else 1)
             return True
         if key == ord("Z") and mods == wx.MOD_CONTROL:
@@ -931,17 +1028,33 @@ class MainFrame(wx.Frame):
         return rows, None, len(rows)
 
     # ============================================================ search
-    def do_search(self):
+    def search_soon(self, ms):
+        if self._search_timer:
+            self._search_timer.Stop()
+        self._search_timer = wx.CallLater(ms, self.do_search, False)
+
+    def search_query(self):
+        """The words plus filters, in Spotify's search syntax."""
         q = self.query.GetValue().strip()
-        if not q or not self.me:
+        year = self.search_year.GetValue().strip().replace(" ", "")
+        if q and year and all(part.isdigit() and len(part) == 4 for part in year.split("-")) and year.count("-") <= 1:
+            q = f"{q} year:{year}"
+        return q
+
+    def do_search(self, focus_results=True):
+        if not self.query.GetValue().strip() or not self.me:
             return
+        q = self.search_query()
         label, t = SEARCH_TYPES[self.search_type.GetSelection()]
         if t:
             view = View(f"{label} for {q}", paged(lambda off: self.api.search(q, [t], off).get(t + "s")))
         else:
             view = View(f"Results for {q}", lambda _c: self._search_everything(q))
         self.search_list.set_root(view)
-        self.search_list.list.SetFocus()
+        if focus_results:
+            self.search_list.list.SetFocus()
+        else:
+            self.status(f"Searching {label.lower()} for {q}")
 
     def _search_everything(self, q):
         types = [t for _, t in SEARCH_TYPES if t]
@@ -1141,6 +1254,7 @@ class MainFrame(wx.Frame):
         self.config.update(**values)
         speech.enabled = values["speech"]
         self.register_media_keys()
+        self.configure_player()
         if values["start_local_player"] and self.me and not self.player.running:
             self.start_player()
         if changed_id and values["client_id"]:
