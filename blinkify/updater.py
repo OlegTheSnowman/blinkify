@@ -11,6 +11,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import time
 import zipfile
 
 import requests
@@ -48,7 +49,10 @@ def parse_version(text):
 
 def check():
     """Returns None when up to date, else a dict with version, notes, url, sha_url."""
-    r = requests.get(API, headers=HEADERS, timeout=15)
+    # GitHub caches this answer for up to 60 seconds; asking for a fresh copy
+    # means a release shows up the moment it is published.
+    r = requests.get(API, headers=dict(HEADERS, **{"Cache-Control": "no-cache"}),
+                     params={"fresh": str(int(time.time()))}, timeout=15)
     if r.status_code == 404:
         return None
     if r.status_code != 200:
