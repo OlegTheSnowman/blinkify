@@ -54,6 +54,10 @@ class FakeApi:
     def saved(self, kind, offset=0):
         return page([{"added_at": "x", "track": T(str(offset + i))} for i in range(50)], total=120, nxt="x")
 
+    def volume(self, percent):
+        self.calls.append(("volume", percent))
+        return None
+
     def search(self, q, types, offset=0, limit=10):
         return {t + "s": page([T("s1")] if t == "track" else [], total=40 if t == "track" else 0) for t in types}
 
@@ -135,6 +139,27 @@ def main():
     step(lambda: log.append(("artist", rows(f.library))))
     step(lambda: f.cmd_go_album(f.now.current_entry()))
     step(lambda: log.append(("album", f.library.view.title)))
+    # Volume: three quick presses while Spotify keeps reporting the old 40.
+    step(lambda: (FakeApi.calls.clear(), f.cmd_volume_step(1), f.cmd_volume_step(1), f.cmd_volume_step(1)))
+    step(lambda: f.poll())
+    step(lambda: f.poll())
+    step(lambda: log.append(("volume after stale polls", f.now.state["device"]["volume_percent"], f.now.volume.GetValue(),
+                             [c[1] for c in FakeApi.calls if c[0] == "volume"])))
+    # Built-in player active: commands go to the page at once, not to the API.
+    js = []
+    step(lambda: (setattr(f, "local_active", lambda: True), setattr(f.player, "run_js", js.append),
+                  FakeApi.calls.clear(), f.cmd_play_pause(), f.cmd_next(), f.cmd_seek_relative(1), f.cmd_volume_step(-1)))
+    step(lambda: log.append(("local js", js[:], [c[0] for c in FakeApi.calls])))
+    # Live filters: change type and year without pressing Enter.
+    step(lambda: (f.goto_tab(1), f.query.SetValue("christmas hits"), f.do_search(), f.search_type.SetSelection(1),
+                  wx.PostEvent(f.search_type, wx.CommandEvent(wx.wxEVT_CHOICE, f.search_type.GetId()))))
+    step(lambda: None)
+    step(lambda: log.append(("after type change", f.search_list.view.title)))
+    step(lambda: f.search_year.SetValue("2020"))
+    step(lambda: None)
+    step(lambda: None)
+    step(lambda: None)
+    step(lambda: log.append(("after year", f.search_list.view.title, f.FindFocus() is f.search_year)))
     step(lambda: log.append(("player info", f.player_info.GetValue(), f.player.running)))
     step(lambda: log.append(("cover jpeg bytes", cover_test())))
 
