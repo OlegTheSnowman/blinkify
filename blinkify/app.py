@@ -394,6 +394,7 @@ class MainFrame(wx.Frame):
     def on_player_event(self, msg):
         kind = msg.get("type")
         if kind == "ready":
+            self._page_vol = None   # a fresh player page starts at full volume
             self.configure_player()
             self.set_player_info(f"Ready. It shows up as {DEVICE_NAME} in the device list.")
             self.status("Built-in player is ready.")
@@ -463,19 +464,25 @@ class MainFrame(wx.Frame):
 
     def on_state(self, state):
         dev = (state or {}).get("device") or {}
-        if self.volume_held() and dev:
+        if self.local_active() and dev:
+            # The built-in player's fades change the volume Spotify reports, so
+            # never copy that back: Blinkify's own value is the real one. Only
+            # the first report after the player starts is taken as the start value.
+            if self._page_vol is None and dev.get("volume_percent") is not None:
+                self._page_vol = int(dev["volume_percent"])
+                self.player.run_js(f"setBase({self._page_vol / 100:.2f})")
+            if self._page_vol is not None:
+                dev["volume_percent"] = self._page_vol
+        elif self.volume_held() and dev:
             if dev.get("volume_percent") == self._vol_target and not self._vol_inflight:
                 self._vol_hold_until = 0.0   # Spotify has caught up
             else:
                 dev["volume_percent"] = self._vol_target   # stale report: keep what the user chose
         self.now.update(state)
-        # Keep the page's base volume in step with Spotify (say, changed from a phone).
-        if self.local_active() and dev.get("volume_percent") is not None and not self.volume_held():
-            vol = int(dev["volume_percent"])
-            if vol != self._page_vol:
-                self._page_vol = vol
-                self.player.run_js(f"setBase({vol / 100:.2f})")
         item = (state or {}).get("item")
+        title = f"{self.describe_title(item)} - {APP_NAME}" if item else APP_NAME
+        if title != self.GetTitle():
+            self.SetTitle(title)
         uri = item.get("uri") if item else None
         if uri != self.last_uri:
             self.last_uri = uri
@@ -486,6 +493,11 @@ class MainFrame(wx.Frame):
             if uri and self.announce_next:
                 self.announce_next = False
                 speech.speak(self.describe_item(item))
+
+    @staticmethod
+    def describe_title(item):
+        by = names(item.get("artists")) or (item.get("show") or {}).get("name", "")
+        return f"{by} - {item.get('name', '')}" if by else item.get("name", "")
 
     @staticmethod
     def describe_item(item):

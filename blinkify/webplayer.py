@@ -53,7 +53,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   player.connect().then(ok => post({type: 'connect', ok}));
   // Volume fades. The SDK plays one stream at a time, so instead of a true
   // crossfade the track end fades out and the next track fades in.
-  let base = 1.0, smooth = true, fadeMs = 0, current = 0, rampId = 0, lastTrack = null, endFading = false;
+  let base = 1.0, smooth = true, fadeMs = 0, current = 0, rampId = 0, lastTrack = null, endFading = false, lastPos = 0;
   const setVol = v => { current = Math.max(0, Math.min(1, v)); return player.setVolume(current); };
   const ramp = (to, ms) => new Promise(done => {
     const id = ++rampId, from = current, steps = Math.max(1, Math.round(ms / 30));
@@ -79,7 +79,10 @@ window.onSpotifyWebPlaybackSDKReady = () => {
     const s = await player.getCurrentState();
     if (!s || !s.track_window || !s.track_window.current_track) return;
     const id = s.track_window.current_track.id;
-    if (id !== lastTrack) {
+    // A new track, or the same one starting over (repeat one), fades back in.
+    const restarted = id === lastTrack && s.position + 3000 < lastPos;
+    lastPos = s.position;
+    if (id !== lastTrack || restarted) {
       const first = lastTrack === null;
       lastTrack = id; endFading = false;
       if (!first && (fadeMs > 0 || smooth) && current < base) ramp(base, fadeMs > 0 ? Math.min(fadeMs, 2000) : 300);

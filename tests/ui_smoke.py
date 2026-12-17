@@ -150,6 +150,10 @@ def main():
     step(lambda: (setattr(f, "local_active", lambda: True), setattr(f.player, "run_js", js.append),
                   FakeApi.calls.clear(), f.cmd_play_pause(), f.cmd_next(), f.cmd_seek_relative(1), f.cmd_volume_step(-1)))
     step(lambda: log.append(("local js", js[:], [c[0] for c in FakeApi.calls])))
+    # Spotify reports a faded 40 while the built-in player is at 55: nothing may follow it.
+    step(lambda: (js.clear(), f.poll()))
+    step(lambda: f.poll())
+    step(lambda: log.append(("local after faded reports", f.now.state["device"]["volume_percent"], js[:], f.GetTitle())))
     # Live filters: change type and year without pressing Enter.
     step(lambda: (f.goto_tab(1), f.query.SetValue("christmas hits"), f.do_search(), f.search_type.SetSelection(1),
                   wx.PostEvent(f.search_type, wx.CommandEvent(wx.wxEVT_CHOICE, f.search_type.GetId()))))
