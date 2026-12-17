@@ -6,6 +6,9 @@ nothing is spoken, so sighted users never hear a SAPI voice out of nowhere.
 
 _output = None
 enabled = True
+# Set by the app: speak only while Blinkify is the active window, so a
+# minimized or background Blinkify never talks over what the user is doing.
+allowed = lambda: True  # noqa: E731
 
 
 def _find_output():
@@ -30,6 +33,11 @@ def _find_output():
 def speak(text, interrupt=True):
     global _output
     if not enabled or not text:
+        return
+    try:
+        if not allowed():
+            return
+    except Exception:
         return
     if _output is None:
         _output = _find_output() or False
