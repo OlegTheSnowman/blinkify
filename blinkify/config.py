@@ -27,6 +27,7 @@ DEFAULTS = {
     "check_updates": True,
     "smooth_controls": True,
     "fade_seconds": 4,
+    "autoplay": True,
 }
 
 

@@ -14,6 +14,8 @@ I wanted to play Spotify without fighting its web interface, so I made Blinkify.
 
 **Smooth sound.** On the built-in player, pausing, seeking and skipping fade instead of cutting, and each track fades out into the next (4 seconds by default, changeable in Settings). It's a fade rather than a true overlapping crossfade, because Spotify's player for apps only plays one stream at a time.
 
+**Blinkify Radio.** Press Ctrl+Shift+Enter on any song and Blinkify builds a mix of similar music. When an album or playlist you started runs out, it keeps going with more of the same feel (you can switch that off in Settings). Spotify doesn't give apps its recommendations anymore, so Blinkify rebuilds the idea from what's left. It looks for public playlists that hold the song or match its theme, counts which songs keep turning up with it, and mixes in the genre and your own top tracks. Christmas songs lead to more Christmas songs, lo-fi to more lo-fi. It skips what you heard recently and never plays one artist on loop.
+
 **Queue and devices.** See what's coming up, add to the queue, and move playback between devices.
 
 **Updates itself.** When a new version is out on GitHub, Blinkify asks if you want it, downloads it and restarts. Your settings stay put.
@@ -48,6 +50,7 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | Backspace | Go back |
 | Ctrl+Q | Add to the queue |
 | Ctrl+S | Save or remove from your library, follow or unfollow |
+| Ctrl+Shift+Enter | Start Blinkify Radio from a song |
 | Ctrl+Shift+A | Add to a playlist |
 | Ctrl+Shift+R | Go to the artist |
 | Ctrl+Shift+M | Go to the album or podcast |
@@ -64,7 +67,7 @@ The play, next and previous media keys work even while Blinkify sits in the back
 
 ## What it can't do
 
-In 2026 Spotify cut a few things from the API for personal apps. Blinkify can't show artist top tracks, new releases, browse categories, other people's profiles or recommendations, and it can't download for offline listening. For an artist's popular tracks it runs a search instead, which gets surprisingly close.
+In 2026 Spotify cut a few things from the API for personal apps. Blinkify can't show artist top tracks, new releases, browse categories, other people's profiles or Spotify's own recommendations, and it can't download for offline listening. For an artist's popular tracks it runs a search instead, which gets surprisingly close, and Blinkify Radio stands in for recommendations.
 
 ## Running from source
 

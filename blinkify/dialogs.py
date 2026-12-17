@@ -77,7 +77,9 @@ class SettingsDialog(wx.Dialog):
         self.updates.SetValue(config["check_updates"])
         self.smooth = wx.CheckBox(self, label="Fade s&moothly on pause, resume, seek and skip (built-in player)")
         self.smooth.SetValue(config["smooth_controls"])
-        for c in (self.player, self.media, self.speech, self.updates, self.smooth):
+        self.autoplay = wx.CheckBox(self, label="When an album or playlist ends, keep playing similar music (Blinkify &Radio)")
+        self.autoplay.SetValue(config["autoplay"])
+        for c in (self.player, self.media, self.speech, self.updates, self.smooth, self.autoplay):
             s.Add(c, 0, wx.ALL, 6)
         grid = wx.FlexGridSizer(3, 2, 6, 6)
         grid.Add(wx.StaticText(self, label="&Fade between tracks in seconds, 0 for off (built-in player):"), 0,
@@ -104,6 +106,7 @@ class SettingsDialog(wx.Dialog):
             "speech": self.speech.GetValue(),
             "check_updates": self.updates.GetValue(),
             "smooth_controls": self.smooth.GetValue(),
+            "autoplay": self.autoplay.GetValue(),
             "fade_seconds": self.fade.GetValue(),
             "seek_seconds": self.seek.GetValue(),
             "volume_step": self.vol.GetValue(),

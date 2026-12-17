@@ -12,8 +12,9 @@ from blinkify.api import Spotify, SpotifyError
 from blinkify.auth import Auth, AuthError
 from blinkify.config import Config
 from blinkify.itemlist import ItemList
-from blinkify.models import Entry, View, entry_from, fmt_ms, names, paged, parse_link, section, static
+from blinkify.models import Entry, View, entry_from, fmt_ms, item_count, names, paged, parse_link, section, static
 from blinkify.nowplaying import REPEAT_STATES, NowPlaying
+from blinkify.radio import Radio
 from blinkify.webplayer import DEVICE_NAME, WebPlayer
 
 SEARCH_TYPES = [("Everything", None), ("Tracks", "track"), ("Artists", "artist"), ("Albums", "album"),
@@ -47,6 +48,7 @@ Enter opens an album, artist, playlist, podcast or section, and plays a track or
 Ctrl+Enter plays the selected album, artist, playlist or podcast without opening it.
 Backspace goes back. F5 refreshes.
 Ctrl+Q adds to the queue. Ctrl+S saves or removes from your library (follows or unfollows artists and playlists).
+Ctrl+Shift+Enter starts Blinkify Radio from the selected song (or the playing one on the Now playing tab).
 Ctrl+Shift+A adds to a playlist. Ctrl+Shift+R goes to the artist, Ctrl+Shift+M to the album or podcast.
 Ctrl+Shift+C copies the Spotify link.
 The Applications key or Shift+F10 opens a menu with every action for the selected row.
@@ -83,6 +85,9 @@ class MainFrame(wx.Frame):
         self._poll_soon = None
         self._vol_sync = None
         self._page_vol = None
+        self._radio = None
+        self._radio_busy = False
+        self.session = None   # what Blinkify started: {"total", "played", "name"}; used to know when it runs out
         self._vol_target = None
         self._vol_hold_until = 0.0
         self._vol_inflight = False
@@ -211,6 +216,7 @@ class MainFrame(wx.Frame):
             ("Add to &queue\tCtrl+Q", lambda: self.cmd_queue(self.current_entry())),
             ("&Save or remove from library\tCtrl+S", lambda: self.cmd_toggle_save(self.current_entry())),
             ("Add to p&laylist...\tCtrl+Shift+A", lambda: self.cmd_add_to_playlist(self.current_entry())),
+            ("Start &radio from this song\tCtrl+Shift+Enter", lambda: self.cmd_start_radio(self.current_entry())),
             ("Go to &artist\tCtrl+Shift+R", lambda: self.cmd_go_artist(self.current_entry())),
             ("Go to al&bum or podcast\tCtrl+Shift+M", lambda: self.cmd_go_album(self.current_entry())),
             ("&Copy Spotify link\tCtrl+Shift+C", lambda: self.cmd_copy_link(self.current_entry())),
@@ -485,6 +491,9 @@ class MainFrame(wx.Frame):
         if title != self.GetTitle():
             self.SetTitle(title)
         uri = item.get("uri") if item else None
+        if uri and self.session is not None:
+            self.session["played"].add(uri)
+        self.maybe_extend_radio(state, item)
         if uri != self.last_uri:
             self.last_uri = uri
             if uri and not uri.startswith("spotify:local"):
@@ -697,6 +706,8 @@ class MainFrame(wx.Frame):
 
         self.announce_next = True
         self.last_uri = None
+        total = (view.total or len(view.entries)) - index if ctx else len(uris)
+        self.session = {"total": max(1, total), "played": set(), "name": view.title}
         self.run(job, ok=lambda _: (self.status(f"Playing {e.name}"), self.poll_later(400)))
 
     def cmd_play_item(self, entry):
@@ -704,6 +715,9 @@ class MainFrame(wx.Frame):
             return
         if entry.playable_context:
             self.announce_next = True
+            o = entry.obj or {}
+            total = o.get("total_tracks") or item_count(o) if entry.kind in ("album", "playlist") else None
+            self.session = {"total": total, "played": set(), "name": entry.name} if total else None
             self.run(lambda: self._play(context_uri=entry.uri),
                      ok=lambda _: (self.status(f"Playing {entry.name}"), self.poll_later(400)))
         elif entry.playable_item:
@@ -895,6 +909,8 @@ class MainFrame(wx.Frame):
                     lambda: self.cmd_toggle_save(entry))
             if entry.kind in ("track", "episode", "album"):
                 add("Add to playlist...\tCtrl+Shift+A", lambda: self.cmd_add_to_playlist(entry))
+            if entry.kind == "track":
+                add("Start radio from this song\tCtrl+Shift+Enter", lambda: self.cmd_start_radio(entry))
             if entry.kind in ("track", "album"):
                 add("Go to artist\tCtrl+Shift+R", lambda: self.cmd_go_artist(entry))
             if entry.kind in ("track", "episode"):
@@ -1236,6 +1252,68 @@ class MainFrame(wx.Frame):
                 panel.move_row(i, j)
             speech.speak(f"Moved to position {j + 1}")
         self.run(self.api.reorder_playlist, v.playlist["id"], i, insert_before, 1, v.playlist.get("snapshot_id"), ok=done)
+
+    # ============================================================== radio
+    def radio(self):
+        if self._radio is None or self._radio.api is not self.api:
+            self._radio = Radio(self.api)
+        return self._radio
+
+    def cmd_start_radio(self, entry):
+        if entry is None or entry.kind != "track" or not entry.obj:
+            self.status("Pick a song to start radio from.", speak=True)
+            return
+        seed = entry.obj
+        name = self.session["name"] if self.session else ""
+        self.status(f"Finding music like {entry.name}...", speak=True)
+
+        def job():
+            tracks, reason = self.radio().batch(seed, context_name=name, size=25)
+            if not tracks:
+                raise ValueError("Could not find similar songs this time.")
+            self._play(uris=[seed["uri"]] + [t["uri"] for t in tracks])
+            return tracks, reason
+
+        def ok(res):
+            tracks, reason = res
+            self.session = {"total": len(tracks) + 1, "played": set(), "name": name or entry.name}
+            self.status(f"Radio from {entry.name}: {len(tracks)} songs, based on {reason}.", speak=True)
+            self.poll_later(500)
+        self.announce_next = False
+        self.run(job, ok=ok)
+
+    def maybe_extend_radio(self, state, item):
+        """When what Blinkify started is on its last song, queue similar music."""
+        s = self.session
+        if not (self.config["autoplay"] and s and s.get("total") and state and item) or self._radio_busy:
+            return
+        if not state.get("is_playing") or state.get("repeat_state", "off") != "off" or item.get("type") != "track":
+            return
+        remaining = int(item.get("duration_ms") or 0) - int(state.get("progress_ms") or 0)
+        if remaining > 25000 or len(s["played"]) < s["total"] or s.get("extended_for") == item.get("uri"):
+            return
+        s["extended_for"] = item.get("uri")
+        self._radio_busy = True
+        name = s.get("name", "")
+        played = set(s["played"])
+
+        def job():
+            tracks, reason = self.radio().batch(item, context_name=name, size=15, exclude=played)
+            for t in tracks:
+                self.api.add_to_queue(t["uri"])
+            return tracks, reason
+
+        def ok(res):
+            self._radio_busy = False
+            tracks, reason = res
+            if tracks:
+                self.session = {"total": len(tracks), "played": set(), "name": name}
+                self.status(f"Radio: queued {len(tracks)} similar songs, based on {reason}.")
+
+        def fail(_e):
+            self._radio_busy = False
+            return False
+        self.run(job, ok=ok, fail=fail)
 
     # ============================================================ updates
     def check_updates(self, quiet=True):

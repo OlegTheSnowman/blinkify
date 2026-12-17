@@ -54,6 +54,15 @@ class FakeApi:
     def saved(self, kind, offset=0):
         return page([{"added_at": "x", "track": T(str(offset + i))} for i in range(50)], total=120, nxt="x")
 
+    def artist(self, aid):
+        return {"id": aid, "genres": ["pop"]}
+
+    def top(self, kind, rng="medium_term", offset=0):
+        return {"items": [T("t1", "Other"), T("t2", "Else")]}
+
+    def recently_played(self, limit=50):
+        return {"items": []}
+
     def item(self, kind, item_id):
         return dict(T(item_id), type=kind) if kind == "track" else None
 
@@ -170,6 +179,15 @@ def main():
     step(lambda: None)
     step(lambda: None)
     step(lambda: log.append(("after year", f.search_list.view.title, f.FindFocus() is f.search_year)))
+    # Radio: started by hand, and taking over when what Blinkify played runs out.
+    step(lambda: (FakeApi.calls.clear(), f.cmd_start_radio(f.now.current_entry())))
+    step(lambda: None)
+    step(lambda: log.append(("radio start", [c[0] for c in FakeApi.calls if c[0] in ("play", "add_to_queue")],
+                             f.session and f.session["total"])))
+    step(lambda: (FakeApi.calls.clear(), f.session.update(total=1, played={"spotify:track:1"}),
+                  f.maybe_extend_radio({"is_playing": True, "progress_ms": 190000, "repeat_state": "off"}, T("1"))))
+    step(lambda: None)
+    step(lambda: log.append(("radio extend", sum(1 for c in FakeApi.calls if c[0] == "add_to_queue"))))
     step(lambda: log.append(("player info", f.player_info.GetValue(), f.player.running)))
     step(lambda: log.append(("cover jpeg bytes", cover_test())))
 
