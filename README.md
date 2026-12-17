@@ -6,11 +6,13 @@ I wanted to play Spotify without fighting its web interface, so I made Blinkify.
 
 **Plays music by itself.** Blinkify shows up as a device called "Blinkify" in your Spotify device list. You can still send playback to your phone or a speaker from the Devices tab whenever you like.
 
-**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each.
+**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each. Change the type or type a year (like 2020 or 1990-1999) and the results update on their own, so you never retype your search.
 
 **Your library.** Playlists, liked songs, saved albums, artists you follow, podcasts, saved episodes, audiobooks, your top tracks and artists, and what you played recently.
 
 **Playlist editing.** Make new playlists, rename them, change the description and cover, add songs, remove them and move them around. If you delete a song by accident, Ctrl+Z puts it back.
+
+**Smooth sound.** On the built-in player, pausing, seeking and skipping fade instead of cutting, and each track fades out into the next (4 seconds by default, changeable in Settings). It's a fade rather than a true overlapping crossfade, because Spotify's player for apps only plays one stream at a time.
 
 **Queue and devices.** See what's coming up, add to the queue, and move playback between devices.
 
@@ -29,21 +31,21 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | Keys | What they do |
 | --- | --- |
 | Ctrl+1 to Ctrl+5 | Now playing, Search, Library, Queue, Devices |
-| Ctrl+F | Jump to the search box |
-| Ctrl+P | Play or pause |
-| Ctrl+Period, Ctrl+Comma | Next track, previous track |
-| Ctrl+Shift+Period, Ctrl+Shift+Comma | Seek forward, seek back |
-| Ctrl+Shift+Up, Ctrl+Shift+Down | Volume up, volume down |
+| Ctrl+L | Jump to the search box |
+| Escape | Play or pause |
+| Alt+Right, Alt+Left | Next track, previous track |
+| Alt+Shift+Right, Alt+Shift+Left | Seek forward, seek back |
+| Alt+Up, Alt+Down | Volume up, volume down |
 | Ctrl+H | Shuffle on or off |
 | Ctrl+R | Repeat: off, all, one |
 | Ctrl+G | Go to a time, like 1:30 |
 | Ctrl+I | Say what's playing |
-| Ctrl+L | Save or remove the current track |
+| Ctrl+Shift+S | Save or remove the current track |
 | Ctrl+Shift+L | Add the current track to a playlist |
 | Ctrl+Shift+D | Play on this computer |
 | Enter | Open an album, artist or playlist, or play a track |
 | Ctrl+Enter | Play an album, artist, playlist or podcast without opening it |
-| Backspace or Alt+Left | Go back |
+| Backspace | Go back |
 | Ctrl+Q | Add to the queue |
 | Ctrl+S | Save or remove from your library, follow or unfollow |
 | Ctrl+Shift+A | Add to a playlist |
@@ -53,7 +55,7 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | Applications key | Every action for the selected row |
 | Delete | Remove a song from your own playlist |
 | Ctrl+Z | Put the removed song back |
-| Alt+Up, Alt+Down | Move a song within your playlist |
+| Ctrl+Shift+Up, Ctrl+Shift+Down | Move a song within your playlist |
 | Ctrl+N | New playlist |
 | F5 | Refresh |
 | F1 | The full shortcut list |
