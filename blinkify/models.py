@@ -30,6 +30,21 @@ def unwrap(obj):
     return None
 
 
+LINK_TYPES = ("track", "album", "artist", "playlist", "show", "episode", "audiobook", "chapter")
+
+
+def parse_link(text):
+    """Spotify web link or URI -> (type, id), else None.
+    Handles open.spotify.com/track/ID?si=..., /intl-de/album/ID and spotify:track:ID."""
+    import re
+    t = text.strip()
+    m = re.match(r"^spotify:(%s):([A-Za-z0-9]{22})$" % "|".join(LINK_TYPES), t)
+    if not m:
+        m = re.match(r"^(?:https?://)?open\.spotify\.com/(?:intl-[a-z-]+/)?(?:embed/)?(%s)/([A-Za-z0-9]{22})(?:[/?#].*)?$"
+                     % "|".join(LINK_TYPES), t)
+    return (m.group(1), m.group(2)) if m else None
+
+
 def item_count(playlist):
     for key in ("items", "tracks"):
         v = playlist.get(key)

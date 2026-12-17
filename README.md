@@ -6,7 +6,7 @@ I wanted to play Spotify without fighting its web interface, so I made Blinkify.
 
 **Plays music by itself.** Blinkify shows up as a device called "Blinkify" in your Spotify device list. You can still send playback to your phone or a speaker from the Devices tab whenever you like.
 
-**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each. Change the type or type a year (like 2020 or 1990-1999) and the results update on their own, so you never retype your search.
+**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each. Change the type or type a year (like 2020 or 1990-1999) and the results update on their own, so you never retype your search. Paste a Spotify link instead of words and it opens whatever the link points to.
 
 **Your library.** Playlists, liked songs, saved albums, artists you follow, podcasts, saved episodes, audiobooks, your top tracks and artists, and what you played recently.
 

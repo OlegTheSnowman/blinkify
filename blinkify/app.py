@@ -12,7 +12,7 @@ from blinkify.api import Spotify, SpotifyError
 from blinkify.auth import Auth, AuthError
 from blinkify.config import Config
 from blinkify.itemlist import ItemList
-from blinkify.models import Entry, View, entry_from, fmt_ms, names, paged, section, static
+from blinkify.models import Entry, View, entry_from, fmt_ms, names, paged, parse_link, section, static
 from blinkify.nowplaying import REPEAT_STATES, NowPlaying
 from blinkify.webplayer import DEVICE_NAME, WebPlayer
 
@@ -27,6 +27,7 @@ Tabs
 Ctrl+1 Now playing, Ctrl+2 Search, Ctrl+3 Library, Ctrl+4 Queue, Ctrl+5 Devices.
 Ctrl+L puts you in the search box. Ctrl+Tab also moves between tabs.
 In Search, changing the type or the year runs the search again right away.
+Paste a Spotify link in the search box and press Enter to open what it points to.
 
 Playback (work from anywhere in the window)
 Escape plays or pauses.
@@ -1053,8 +1054,35 @@ class MainFrame(wx.Frame):
             q = f"{q} year:{year}"
         return q
 
+    def open_link(self, text):
+        """Opens what a pasted Spotify link points to. Returns False if it is not a link."""
+        short = text.strip().lower().startswith(("https://spotify.link/", "spotify.link/"))
+        if not short and not parse_link(text):
+            return False
+
+        def job():
+            link = parse_link(self.api.resolve_short_link(text.strip()) if short else text)
+            if not link:
+                raise ValueError("That link does not point to anything Spotify can open here.")
+            return entry_from(self.api.item(*link))
+
+        def ok(entry):
+            if entry is None:
+                self.status("Spotify has nothing at that link.", speak=True)
+                return
+            if entry.playable_context:
+                self.search_list.set_root(self.open_view(entry))
+            else:
+                self.search_list.set_root(View(f"Link: {entry.name}", static([entry])))
+            self.search_list.list.SetFocus()
+        self.status("Opening the link...")
+        self.run(job, ok=ok)
+        return True
+
     def do_search(self, focus_results=True):
         if not self.query.GetValue().strip() or not self.me:
+            return
+        if self.open_link(self.query.GetValue()):
             return
         q = self.search_query()
         label, t = SEARCH_TYPES[self.search_type.GetSelection()]
@@ -1320,6 +1348,12 @@ def jpeg_for_cover(path):
 
 
 def main():
+    import sys
+    args = sys.argv[1:]
+    if len(args) >= 4 and args[0] == "--finish-update":
+        updater.finish_update(args[1], args[2], args[3], exe=args[4] if len(args) > 4 else None)
+        return
+    updater.cleanup()
     app = wx.App(False)
     app.SetAppName(APP_NAME)
     frame = MainFrame(Config())

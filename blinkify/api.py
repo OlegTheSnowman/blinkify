@@ -265,3 +265,13 @@ class Spotify:
 
     def track(self, track_id):
         return self.get(f"/tracks/{track_id}")
+
+    def item(self, kind, item_id):
+        """Any catalog object by type and id, e.g. item("album", "4aawy...")."""
+        return self.get(f"/{kind}s/{item_id}")
+
+    def resolve_short_link(self, url):
+        """spotify.link short links redirect to open.spotify.com; follow them."""
+        r = requests.get(url if url.startswith("http") else "https://" + url, timeout=15,
+                         headers={"User-Agent": "Mozilla/5.0"}, allow_redirects=True)
+        return r.url
