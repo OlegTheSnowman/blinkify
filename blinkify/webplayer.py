@@ -51,6 +51,45 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   player.addListener('autoplay_failed', () => post({type: 'error', kind: 'autoplay_failed', message: 'The browser blocked autoplay.'}));
   player.addListener('player_state_changed', s => post({type: 'state', active: !!s, paused: s ? s.paused : null}));
   player.connect().then(ok => post({type: 'connect', ok}));
+  // Volume fades. The SDK plays one stream at a time, so instead of a true
+  // crossfade the track end fades out and the next track fades in.
+  let base = 1.0, smooth = true, fadeMs = 0, current = 0, rampId = 0, lastTrack = null, endFading = false;
+  const setVol = v => { current = Math.max(0, Math.min(1, v)); return player.setVolume(current); };
+  const ramp = (to, ms) => new Promise(done => {
+    const id = ++rampId, from = current, steps = Math.max(1, Math.round(ms / 30));
+    let i = 0;
+    const tick = () => {
+      if (id !== rampId) return done();
+      i++; setVol(from + (to - from) * i / steps);
+      if (i >= steps) done(); else setTimeout(tick, 30);
+    };
+    tick();
+  });
+  const quick = ms => smooth ? ms : 0;
+  window.bk = {
+    configure(o) { smooth = !!o.smooth; fadeMs = Math.max(0, o.fade || 0); },
+    setBase(v) { base = v; if (!endFading) { rampId++; setVol(v); } },
+    async pause() { await ramp(0, quick(250)); await player.pause(); rampId++; setVol(base); },
+    async resume() { if (smooth) setVol(0); await player.resume(); await ramp(base, quick(300)); },
+    async seek(ms) { await ramp(0, quick(150)); await player.seek(ms); endFading = false; await ramp(base, quick(250)); },
+    async nextTrack() { await ramp(0, quick(200)); await player.nextTrack(); },
+    async previousTrack() { await ramp(0, quick(200)); await player.previousTrack(); },
+  };
+  setInterval(async () => {
+    const s = await player.getCurrentState();
+    if (!s || !s.track_window || !s.track_window.current_track) return;
+    const id = s.track_window.current_track.id;
+    if (id !== lastTrack) {
+      const first = lastTrack === null;
+      lastTrack = id; endFading = false;
+      if (!first && (fadeMs > 0 || smooth) && current < base) ramp(base, fadeMs > 0 ? Math.min(fadeMs, 2000) : 300);
+      return;
+    }
+    if (fadeMs > 0 && !s.paused && s.duration > fadeMs * 2) {
+      const left = s.duration - s.position;
+      if (left < fadeMs) { endFading = true; rampId++; setVol(base * Math.max(0, left) / fadeMs); }
+    }
+  }, 200);
   window.blinkifyPlayer = player;
 };
 </script>
@@ -147,6 +186,11 @@ class WebPlayer:
         if self._server is not None:
             self._server.shutdown()
             self._server = None
+
+    def run_js(self, call):
+        """Calls the page's player controller, e.g. run_js("pause()"). Returns at once."""
+        if self.view is not None:
+            self.view.RunScriptAsync(f"window.bk && window.bk.{call};")
 
     @property
     def running(self):

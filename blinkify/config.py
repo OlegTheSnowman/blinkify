@@ -25,6 +25,8 @@ DEFAULTS = {
     "seek_seconds": 10,
     "volume_step": 5,
     "check_updates": True,
+    "smooth_controls": True,
+    "fade_seconds": 4,
 }
 
 

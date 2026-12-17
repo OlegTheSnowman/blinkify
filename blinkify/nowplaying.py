@@ -79,11 +79,11 @@ class NowPlaying(wx.Panel):
         self.shuffle.Bind(wx.EVT_CHECKBOX, lambda e: app.cmd_shuffle(self.shuffle.GetValue()))
         self.repeat.Bind(wx.EVT_CHOICE, lambda e: app.cmd_repeat(REPEAT_STATES[self.repeat.GetSelection()]))
         # Sliders send an event per key press; wait until the user stops moving them.
-        self._vol_timer = wx.CallLater(350, self._send_volume)
+        self._vol_timer = wx.CallLater(150, self._send_volume)
         self._vol_timer.Stop()
         self._pos_timer = wx.CallLater(450, self._send_position)
         self._pos_timer.Stop()
-        self.volume.Bind(wx.EVT_SLIDER, lambda e: self._vol_timer.Start(350))
+        self.volume.Bind(wx.EVT_SLIDER, lambda e: self._vol_timer.Start(150))
         self.position.Bind(wx.EVT_SLIDER, lambda e: self._pos_timer.Start(450))
         self.update(None)
 

@@ -75,9 +75,15 @@ class SettingsDialog(wx.Dialog):
         self.speech.SetValue(config["speech"])
         self.updates = wx.CheckBox(self, label="Check for &updates when Blinkify starts")
         self.updates.SetValue(config["check_updates"])
-        for c in (self.player, self.media, self.speech, self.updates):
+        self.smooth = wx.CheckBox(self, label="Fade s&moothly on pause, resume, seek and skip (built-in player)")
+        self.smooth.SetValue(config["smooth_controls"])
+        for c in (self.player, self.media, self.speech, self.updates, self.smooth):
             s.Add(c, 0, wx.ALL, 6)
-        grid = wx.FlexGridSizer(2, 2, 6, 6)
+        grid = wx.FlexGridSizer(3, 2, 6, 6)
+        grid.Add(wx.StaticText(self, label="&Fade between tracks in seconds, 0 for off (built-in player):"), 0,
+                 wx.ALIGN_CENTER_VERTICAL)
+        self.fade = wx.SpinCtrl(self, min=0, max=12, initial=int(config["fade_seconds"]))
+        grid.Add(self.fade)
         grid.Add(wx.StaticText(self, label="Seek step in s&econds:"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.seek = wx.SpinCtrl(self, min=1, max=120, initial=int(config["seek_seconds"]))
         grid.Add(self.seek)
@@ -97,6 +103,8 @@ class SettingsDialog(wx.Dialog):
             "media_keys": self.media.GetValue(),
             "speech": self.speech.GetValue(),
             "check_updates": self.updates.GetValue(),
+            "smooth_controls": self.smooth.GetValue(),
+            "fade_seconds": self.fade.GetValue(),
             "seek_seconds": self.seek.GetValue(),
             "volume_step": self.vol.GetValue(),
             "client_id": self.client_id.GetValue().strip(),
