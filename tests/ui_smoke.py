@@ -54,6 +54,9 @@ class FakeApi:
     def saved(self, kind, offset=0):
         return page([{"added_at": "x", "track": T(str(offset + i))} for i in range(50)], total=120, nxt="x")
 
+    def item(self, kind, item_id):
+        return dict(T(item_id), type=kind) if kind == "track" else None
+
     def volume(self, percent):
         self.calls.append(("volume", percent))
         return None
@@ -159,7 +162,10 @@ def main():
                   wx.PostEvent(f.search_type, wx.CommandEvent(wx.wxEVT_CHOICE, f.search_type.GetId()))))
     step(lambda: None)
     step(lambda: log.append(("after type change", f.search_list.view.title)))
-    step(lambda: f.search_year.SetValue("2020"))
+    step(lambda: (f.query.SetValue("https://open.spotify.com/track/7iIKVmnzpCtywp7DH8ckxD?si=x"), f.do_search()))
+    step(lambda: None)
+    step(lambda: log.append(("link", f.search_list.view.title, [e.name for e in f.search_list.view.entries])))
+    step(lambda: (f.query.SetValue("christmas hits"), f.search_year.SetValue("2020")))
     step(lambda: None)
     step(lambda: None)
     step(lambda: None)

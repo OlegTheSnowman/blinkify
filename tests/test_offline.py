@@ -172,31 +172,48 @@ def test_login_cancel_stops_quickly():
         authmod.webbrowser.open = old_open
 
 
+def test_parse_link():
+    from blinkify.models import parse_link
+    assert parse_link("https://open.spotify.com/track/7iIKVmnzpCtywp7DH8ckxD") == ("track", "7iIKVmnzpCtywp7DH8ckxD")
+    assert parse_link("https://open.spotify.com/intl-de/album/4aawyAB9vmqN3uQ7FjRGTy?si=abc") == ("album", "4aawyAB9vmqN3uQ7FjRGTy")
+    assert parse_link("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M") == ("playlist", "37i9dQZF1DXcBWIGoYBM5M")
+    assert parse_link("  open.spotify.com/artist/0OdUWJ0sBjDrqHygGUXeCF ") == ("artist", "0OdUWJ0sBjDrqHygGUXeCF")
+    assert parse_link("christmas hits") is None
+    assert parse_link("https://example.com/track/7iIKVmnzpCtywp7DH8ckxD") is None
+
+
 def test_update_swap_runs_after_app_exits():
-    """The real apply_and_restart, started from a process that then exits,
-    must replace the files and keep data. Catches the 0.1.0 bug where the
-    hidden PowerShell died at once and updates never applied."""
+    """apply_and_restart from a process that then exits must lead to the new
+    files in place and the data folder kept. Catches the 0.1.0 bug where the
+    update never applied. The new exe is played by python -m blinkify here."""
     import shutil
     import subprocess
     import time
     base = tempfile.mkdtemp()
     app, src = os.path.join(base, "app"), os.path.join(base, "staged")
     os.makedirs(os.path.join(app, "data"))
-    os.makedirs(src)
+    os.makedirs(os.path.join(src, "_internal"))
     open(os.path.join(app, "data", "config.json"), "w").write("keep")
     open(os.path.join(app, "Blinkify.exe"), "w").write("v1")
     open(os.path.join(app, "old.dll"), "w").write("old")
     open(os.path.join(src, "Blinkify.exe"), "w").write("v2")
+    open(os.path.join(src, "_internal", "lib.pyd"), "w").write("lib")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # The parent: asks for the update, then exits right away like the app does.
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from blinkify import updater; "
-            "updater.apply_and_restart(sys.argv[2], app_dir=sys.argv[3], exe=sys.argv[4], script_dir=sys.argv[5])")
-    subprocess.run([sys.executable, "-c", code, root, src, app, os.path.join(base, "none.exe"), base],
-                   check=True, creationflags=0x08000000)
-    for _ in range(40):
+            "updater.apply_and_restart(sys.argv[2], app_dir=sys.argv[3], "
+            "launcher=[sys.executable, '-c', 'import sys; sys.path.insert(0, r\"' + sys.argv[1] + '\"); "
+            "from blinkify.app import main; main()'])")
+    subprocess.run([sys.executable, "-c", code, root, src, app], check=True, creationflags=0x08000000)
+    for _ in range(60):
         time.sleep(0.5)
-        if open(os.path.join(app, "Blinkify.exe")).read() == "v2" and not os.path.exists(src):
+        log_path = os.path.join(app, "data", "update.log")
+        if os.path.exists(log_path) and "started" in open(log_path, encoding="utf-8").read() or \
+                os.path.exists(log_path) and "could not start" in open(log_path, encoding="utf-8").read():
             break
-    assert open(os.path.join(app, "Blinkify.exe")).read() == "v2", "update was not applied"
+    log = open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else "(no log: never ran)"
+    assert open(os.path.join(app, "Blinkify.exe")).read() == "v2", "update was not applied; log: " + log
+    assert open(os.path.join(app, "_internal", "lib.pyd")).read() == "lib"
     assert open(os.path.join(app, "data", "config.json")).read() == "keep"
     assert not os.path.exists(os.path.join(app, "old.dll"))
     shutil.rmtree(base, ignore_errors=True)
