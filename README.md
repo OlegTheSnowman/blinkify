@@ -63,7 +63,7 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | F5 | Refresh |
 | F1 | The full shortcut list |
 
-The play, next and previous media keys work even while Blinkify sits in the background. If another app needs them, you can switch that off in Settings.
+Blinkify speaks short confirmations through your screen reader only while it's the window you're in. Minimized or in the background, it stays quiet. The play, next and previous media keys work even while Blinkify sits in the background. If another app needs them, you can switch that off in Settings.
 
 ## What it can't do
 
