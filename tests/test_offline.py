@@ -172,6 +172,36 @@ def test_login_cancel_stops_quickly():
         authmod.webbrowser.open = old_open
 
 
+def test_update_swap_runs_after_app_exits():
+    """The real apply_and_restart, started from a process that then exits,
+    must replace the files and keep data. Catches the 0.1.0 bug where the
+    hidden PowerShell died at once and updates never applied."""
+    import shutil
+    import subprocess
+    import time
+    base = tempfile.mkdtemp()
+    app, src = os.path.join(base, "app"), os.path.join(base, "staged")
+    os.makedirs(os.path.join(app, "data"))
+    os.makedirs(src)
+    open(os.path.join(app, "data", "config.json"), "w").write("keep")
+    open(os.path.join(app, "Blinkify.exe"), "w").write("v1")
+    open(os.path.join(app, "old.dll"), "w").write("old")
+    open(os.path.join(src, "Blinkify.exe"), "w").write("v2")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from blinkify import updater; "
+            "updater.apply_and_restart(sys.argv[2], app_dir=sys.argv[3], exe=sys.argv[4], script_dir=sys.argv[5])")
+    subprocess.run([sys.executable, "-c", code, root, src, app, os.path.join(base, "none.exe"), base],
+                   check=True, creationflags=0x08000000)
+    for _ in range(40):
+        time.sleep(0.5)
+        if open(os.path.join(app, "Blinkify.exe")).read() == "v2" and not os.path.exists(src):
+            break
+    assert open(os.path.join(app, "Blinkify.exe")).read() == "v2", "update was not applied"
+    assert open(os.path.join(app, "data", "config.json")).read() == "keep"
+    assert not os.path.exists(os.path.join(app, "old.dll"))
+    shutil.rmtree(base, ignore_errors=True)
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

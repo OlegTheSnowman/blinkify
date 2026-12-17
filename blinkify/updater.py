@@ -23,7 +23,8 @@ ASSET = "Blinkify-win64.zip"
 API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
 HEADERS = {"User-Agent": "Blinkify-updater", "Accept": "application/vnd.github+json"}
 CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 APPLY_SCRIPT = r"""param([int]$WaitPid, [string]$Source, [string]$Target, [string]$Exe)
 try { Wait-Process -Id $WaitPid -Timeout 60 -ErrorAction SilentlyContinue } catch {}
@@ -103,13 +104,21 @@ def download_and_stage(info, progress=None):
     return src
 
 
-def apply_and_restart(src):
-    """Starts the hidden script that swaps the files once this process exits."""
-    script = os.path.join(DATA_DIR, "update", "apply.ps1")
+def apply_and_restart(src, app_dir=APP_DIR, exe=None, script_dir=None):
+    """Starts the hidden script that swaps the files once this process exits.
+
+    PowerShell gets a hidden console (CREATE_NO_WINDOW). Do not add
+    DETACHED_PROCESS: with no console at all PowerShell exits at once and
+    the update silently never applies (the 0.1.0 bug)."""
+    script = os.path.join(script_dir or os.path.join(DATA_DIR, "update"), "apply.ps1")
     with open(script, "w", encoding="utf-8") as f:
         f.write(APPLY_SCRIPT)
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script,
-         "-WaitPid", str(os.getpid()), "-Source", src, "-Target", APP_DIR,
-         "-Exe", os.path.join(APP_DIR, "Blinkify.exe")],
-        creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS, close_fds=True)
+    args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script,
+            "-WaitPid", str(os.getpid()), "-Source", src, "-Target", app_dir,
+            "-Exe", exe or os.path.join(app_dir, "Blinkify.exe")]
+    flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+    try:
+        # Leave any job object, so the script survives Blinkify closing.
+        return subprocess.Popen(args, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, close_fds=True)
+    except OSError:
+        return subprocess.Popen(args, creationflags=flags, close_fds=True)
