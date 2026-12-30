@@ -1,6 +1,7 @@
 """Main window: tabs, menus, keyboard commands and the glue to Spotify."""
 
 import concurrent.futures
+import datetime
 import io
 import time
 
@@ -13,7 +14,7 @@ from blinkify.auth import Auth, AuthError
 from blinkify.config import Config
 from blinkify.itemlist import ItemList
 from blinkify.lyricsview import LyricsView
-from blinkify.models import (Entry, View, entry_from, fmt_ms, item_count, names, paged, parse_link, section, static,
+from blinkify.models import (Entry, View, details, entry_from, fmt_ms, item_count, names, paged, parse_link, resume_ms, section, static,
                              unique_songs)
 from blinkify.nowplaying import REPEAT_STATES, NowPlaying
 from blinkify.radio import Radio
@@ -29,7 +30,8 @@ HELP_TEXT = """Blinkify keyboard shortcuts
 Tabs
 Ctrl+1 Now playing, Ctrl+2 Search, Ctrl+3 Library, Ctrl+4 Queue, Ctrl+5 Devices, Ctrl+6 Lyrics.
 Ctrl+L puts you in the search box. Ctrl+Tab also moves between tabs.
-In Search, changing the type or the year runs the search again right away.
+In Search, changing the type, the year or the genre runs the search again right away.
+Genre works for tracks and artists, also without any words.
 Paste a Spotify link in the search box and press Enter to open what it points to.
 
 Playback (work from anywhere in the window)
@@ -53,6 +55,8 @@ Ctrl+Q adds to the queue. Ctrl+S saves or removes from your library (follows or 
 Ctrl+Shift+Enter starts Blinkify Radio from the selected song (or the playing one on the Now playing tab).
 Ctrl+Shift+A adds to a playlist. Ctrl+Shift+R goes to the artist, Ctrl+Shift+M to the album or podcast.
 Ctrl+Shift+C copies the Spotify link.
+Alt+Enter shows everything about the selected row, such as what a podcast episode is about.
+Episodes and audiobook chapters say how much of them you heard, and Enter goes on from there. Ctrl+G and 0 starts from the beginning.
 The Applications key or Shift+F10 opens a menu with every action for the selected row.
 
 Lyrics
@@ -68,9 +72,9 @@ Ctrl+Shift+Up and Ctrl+Shift+Down move the selected song.
 Ctrl+N makes a new playlist. The Playlist menu edits the name, description and cover.
 
 What Spotify does not allow apps to do (so Blinkify cannot)
-Artist top tracks, new releases, browse categories, other people's profiles,
+Artist top tracks, browse categories, other people's profiles,
 recommendations, and downloading for offline listening.
-Popular tracks for an artist come from a search instead.
+Popular tracks come from a search instead, and Blinkify Radio and Your mixes stand in for recommendations.
 """
 
 
@@ -140,6 +144,11 @@ class MainFrame(wx.Frame):
         self.search_year.SetName("Year, like 2020 or 1990-1999")
         self.search_year.SetHint("2020 or 1990-1999")
         row.Add(self.search_year)
+        row.Add(wx.StaticText(sp, label="&Genre:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 4)
+        self.search_genre = wx.TextCtrl(sp, size=(120, -1))
+        self.search_genre.SetName("Genre, like synthwave, for tracks and artists")
+        self.search_genre.SetHint("synthwave")
+        row.Add(self.search_genre)
         self.search_list = ItemList(sp, self, "Search results")
         s = wx.BoxSizer(wx.VERTICAL)
         s.Add(row, 0, wx.EXPAND | wx.ALL, 6)
@@ -150,6 +159,7 @@ class MainFrame(wx.Frame):
         # Filters apply as soon as they change, keeping focus where it is.
         self.search_type.Bind(wx.EVT_CHOICE, lambda e: self.search_soon(300))
         self.search_year.Bind(wx.EVT_TEXT, lambda e: self.search_soon(700))
+        self.search_genre.Bind(wx.EVT_TEXT, lambda e: self.search_soon(900))
 
         self.library = ItemList(self.book, self, "Library")
         self.queue_list = ItemList(self.book, self, "Queue")
@@ -234,6 +244,7 @@ class MainFrame(wx.Frame):
             ("Go to &artist\tCtrl+Shift+R", lambda: self.cmd_go_artist(self.current_entry())),
             ("Go to al&bum or podcast\tCtrl+Shift+M", lambda: self.cmd_go_album(self.current_entry())),
             ("&Copy Spotify link\tCtrl+Shift+C", lambda: self.cmd_copy_link(self.current_entry())),
+            ("&Details\tAlt+Enter", lambda: self.cmd_details(self.current_entry())),
         ])
         menu("Play&list", [
             ("&New playlist...\tCtrl+N", self.cmd_new_playlist),
@@ -724,17 +735,18 @@ class MainFrame(wx.Frame):
         e = view.entries[index]
         uris = [x.uri for x in view.entries[index:] if x.playable_item and x.uri and not x.uri.startswith("spotify:local")][:200]
         ctx = view.context_uri if view.context_uri and not view.context_uri.startswith("spotify:artist") else ""
+        start = resume_ms(e.obj) or None   # an episode or chapter goes on where it was left
 
         def job():
             if ctx:
                 try:
-                    self._play(context_uri=ctx, offset=e.uri)
+                    self._play(context_uri=ctx, offset=e.uri, position_ms=start)
                     return
                 except SpotifyError as err:
                     # Liked Songs has no official context; fall back to a list of URIs.
                     if ":collection" not in ctx or err.status not in (400, 403, 404) or "device" in str(err).lower():
                         raise
-            self._play(uris=uris)
+            self._play(uris=uris, position_ms=start)
 
         self.announce_next = True
         self.last_uri = None
@@ -742,7 +754,9 @@ class MainFrame(wx.Frame):
         # The last song is known when everything is loaded (or for a plain list).
         last = uris[-1] if uris and (not ctx or view.next_cursor is None) else None
         self.session = {"total": max(1, total), "played": set(), "name": view.title, "last": last}
-        self.run(job, ok=lambda _: (self.status(f"Playing {e.name}"), self.poll_later(400)))
+        self.run(job, ok=lambda _: (
+            self.status(f"Going on at {fmt_ms(start)}", speak=True) if start else self.status(f"Playing {e.name}"),
+            self.poll_later(400)))
 
     def cmd_play_item(self, entry):
         if entry is None:
@@ -763,7 +777,7 @@ class MainFrame(wx.Frame):
                 self.play_from(lst.view, lst.selected_index())
             else:
                 self.announce_next = True
-                self.run(lambda: self._play(uris=[entry.uri]), ok=lambda _: self.poll_later(400))
+                self.run(lambda: self._play(uris=[entry.uri], position_ms=resume_ms(entry.obj) or None), ok=lambda _: self.poll_later(400))
         elif entry.kind == "device":
             self.transfer_to(entry)
 
@@ -791,6 +805,23 @@ class MainFrame(wx.Frame):
             self.run(job, ok=lambda n: self.status(f"Added {n} tracks from {entry.name} to the queue.", speak=True))
         else:
             self.status("Only tracks, episodes and albums can go in the queue.", speak=True)
+
+    def cmd_details(self, entry):
+        """Everything Spotify says about a row, read fresh, since lists hold only part of it."""
+        if entry is None or not entry.obj or entry.kind == "device":
+            self.status("There are no details for this.", speak=True)
+            return
+
+        def show(o):
+            self.show_text(f"Details: {entry.name}", details({**entry.obj, **(o or {})}))
+
+        def fail(_e):
+            show(None)   # what the list knows is better than nothing
+            return True
+        if entry.id:
+            self.run(self.api.item, entry.kind, entry.id, ok=show, fail=fail)
+        else:
+            show(None)
 
     def cmd_lyrics(self, entry):
         """Lyrics of the given song, without playing it."""
@@ -974,6 +1005,8 @@ class MainFrame(wx.Frame):
                 add("Edit name and description...", lambda: self.cmd_edit_playlist(entry.obj))
                 add("Change cover image...", lambda: self.cmd_playlist_cover(entry.obj))
             add("Copy Spotify link\tCtrl+Shift+C", lambda: self.cmd_copy_link(entry))
+            if entry.obj:
+                add("Details\tAlt+Enter", lambda: self.cmd_details(entry))
         panel.list.PopupMenu(m)
         m.Destroy()
 
@@ -1064,6 +1097,24 @@ class MainFrame(wx.Frame):
             nxt = (page.get("cursors") or {}).get("after") if page.get("next") else None
             return items, nxt, page.get("total")
 
+        def new_releases():
+            return View("New releases", static([
+                section("From your artists", lambda: View("New from your artists", new_from_artists), "last two weeks"),
+                section("From everybody", lambda: View("New from everybody", paged(
+                    lambda off: self.api.search("tag:new", ["album"], off).get("albums"))), "last two weeks")]))
+
+        def new_from_artists(_cursor):
+            items = [e for e in (entry_from(a) for a in self.radio().new_albums()) if e]
+            return items or [Entry("info", "No new albums by your artists in the last two weeks.")], None, None
+
+        def mixes(_cursor):
+            rows = []
+            for seed in self.radio().mix_seeds(datetime.date.today()):
+                by = names(seed.get("artists"))
+                rows.append(section(f"{by} and more", lambda s=seed, by=by: View(f"Mix: {by} and more", lambda _c: (
+                    [e for e in (entry_from(t) for t in self.radio().mix(s)) if e], None, None)), f"starts with {seed.get('name', '')}"))
+            return rows, None, len(rows)
+
         def recent(_cursor):
             data = self.api.recently_played() or {}
             items = [e for e in (entry_from(x.get("track")) for x in data.get("items", [])) if e]
@@ -1080,6 +1131,8 @@ class MainFrame(wx.Frame):
             top("Your top tracks", "tracks"),
             top("Your top artists", "artists"),
             section("Recently played", lambda: View("Recently played", recent)),
+            section("Your mixes", lambda: View("Your mixes, new every day", mixes)),
+            section("New releases", new_releases),
         ]
         return View("Library", static(rows))
 
@@ -1119,6 +1172,10 @@ class MainFrame(wx.Frame):
         year = self.search_year.GetValue().strip().replace(" ", "")
         if q and year and all(part.isdigit() and len(part) == 4 for part in year.split("-")) and year.count("-") <= 1:
             q = f"{q} year:{year}"
+        genre = self.search_genre.GetValue().strip().replace('"', "")
+        # Spotify knows genres for these only; anywhere else the filter finds nothing.
+        if genre and SEARCH_TYPES[self.search_type.GetSelection()][1] in (None, "track", "artist"):
+            q = f'{q} genre:"{genre}"'.strip()
         return q
 
     def open_link(self, text):
@@ -1147,7 +1204,9 @@ class MainFrame(wx.Frame):
         return True
 
     def do_search(self, focus_results=True):
-        if not self.query.GetValue().strip() or not self.me:
+        if not self.me or not self.search_query():
+            if self.me and self.search_genre.GetValue().strip():
+                self.status("Genre works for tracks and artists.", speak=True)
             return
         if self.open_link(self.query.GetValue()):
             return

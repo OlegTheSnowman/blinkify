@@ -17,6 +17,55 @@ def names(people):
     return ", ".join(p.get("name", "") for p in (people or []) if p)
 
 
+def progress(o):
+    """How much of an episode or chapter the user has heard, in words; "" for nothing yet."""
+    point = o.get("resume_point") or {}
+    if point.get("fully_played"):
+        return "finished"
+    return f"heard {fmt_ms(resume_ms(o))}" if resume_ms(o) else ""
+
+
+def resume_ms(o):
+    """Where to go on in an episode or chapter that was started; 0 for the beginning."""
+    point = (o or {}).get("resume_point") or {}
+    return 0 if point.get("fully_played") else int(point.get("resume_position_ms") or 0)
+
+
+def plain(text):
+    """Descriptions carry HTML entities and now and then a tag."""
+    import html
+    import re
+    return html.unescape(re.sub(r"<[^<>]+>", " ", text or "")).replace("\r", "").strip()
+
+
+def details(o):
+    """Everything Spotify says about one item, as lines to read."""
+    t = o.get("type", "")
+    date = o.get("release_date") or (o.get("album") or {}).get("release_date")
+    count = item_count(o) if t == "playlist" else None
+    rows = [
+        ("", o.get("name")),
+        ("By", names(o.get("artists")) or names(o.get("authors")) or (o.get("owner") or {}).get("display_name")),
+        ("Read by", names(o.get("narrators"))),
+        ("Podcast", (o.get("show") or {}).get("name")),
+        ("Album", (o.get("album") or {}).get("name")),
+        ("Released", date),
+        ("Length", fmt_ms(o.get("duration_ms"))),
+        ("You", progress(o)),
+        ("Tracks", o.get("total_tracks")),
+        ("Episodes", o.get("total_episodes")),
+        ("Chapters", o.get("total_chapters")),
+        ("Items", count),
+        ("Genres", ", ".join(o.get("genres") or [])),
+        ("Languages", ", ".join(o.get("languages") or [])),
+        ("Label", o.get("label")),
+        ("", "Explicit" if o.get("explicit") else ""),
+    ]
+    text = "\n".join(f"{k}: {v}" if k else str(v) for k, v in rows if v)
+    about = plain(o.get("description"))
+    return f"{text}\n\n{about}" if about else text
+
+
 def unwrap(obj):
     """Saved-item and playlist-item wrappers keep the real object under a key."""
     if not isinstance(obj, dict):
@@ -95,9 +144,10 @@ def entry_from(obj, album=None):
         return e
     if t == "episode":
         show = (o.get("show") or {}).get("name", "")
-        return Entry("episode", name, [show, o.get("release_date", ""), fmt_ms(o.get("duration_ms"))], uri, oid, o)
+        return Entry("episode", name, [show, ", ".join(x for x in (o.get("release_date"), progress(o)) if x), fmt_ms(o.get("duration_ms"))],
+                     uri, oid, o)
     if t == "chapter":
-        return Entry("chapter", name, ["", f"chapter {o.get('chapter_number', 0) + 1}" if "chapter_number" in o else "",
+        return Entry("chapter", name, ["", ", ".join(x for x in (f"chapter {o['chapter_number'] + 1}" if "chapter_number" in o else "", progress(o)) if x),
                                        fmt_ms(o.get("duration_ms"))], uri, oid, o)
     if t == "album":
         year = (o.get("release_date") or "")[:4]

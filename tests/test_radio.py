@@ -97,6 +97,35 @@ def test_your_theme_favourites_join():
     assert "spotify:track:xt" in [t["uri"] for t in tracks]
 
 
+def test_mixes_differ_by_artist_and_stay_the_same_all_day():
+    api = FakeApi()
+    api.top = lambda kind, rng="medium_term", offset=0: {"items": [T(f"f{i}", f"Fav {i}", f"Star {i % 7}") for i in range(20)]}
+    r = Radio(api)
+    seeds = r.mix_seeds("2026-12-30")
+    assert len({s["artists"][0]["id"] for s in seeds}) == len(seeds) == 5
+    assert [s["uri"] for s in seeds] == [s["uri"] for s in Radio(api).mix_seeds("2026-12-30")]
+    mix = r.mix(seeds[0])
+    uris = [t["uri"] for t in mix]
+    assert uris[0] == seeds[0]["uri"] and len(uris) == len(set(uris)) and len(uris) > 5
+    assert any(u.startswith("spotify:track:f") for u in uris[1:]) and any(not u.startswith("spotify:track:f") for u in uris)
+    assert r.mix(seeds[0]) is mix
+
+
+def test_new_albums_only_by_your_artists():
+    api = FakeApi()
+    al = lambda i, aid, day: {"id": i, "type": "album", "name": i, "artists": [{"id": aid}], "release_date": day}  # noqa: E731
+    api.top = lambda *a, **k: {"items": [{"id": "a", "name": "Abba"}]}
+    api.followed_artists = lambda after=None: {"items": [{"id": "a", "name": "Abba"}, {"id": "b", "name": 'The "B"'}]}
+    asked = []
+
+    def search(q, types, offset=0, limit=10):
+        asked.append(q)
+        return {"albums": {"items": [al("1", "a", "2026-12-20"), al("cover band", "zz", "2026-12-29"), None] if "Abba" in q else [al("2", "b", "2026-12-29")]}}
+    api.search = search
+    assert [x["id"] for x in Radio(api).new_albums()] == ["2", "1"]
+    assert asked == ['tag:new artist:"Abba"', 'tag:new artist:"The B"']
+
+
 def test_survives_refused_signals():
     tracks, _ = Radio(FakeApi(refuse={"artist", "playlist"})).batch(SEED, size=10)
     assert tracks, "should still find songs from search"

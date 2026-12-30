@@ -172,6 +172,18 @@ def test_login_cancel_stops_quickly():
         authmod.webbrowser.open = old_open
 
 
+def test_podcast_progress_and_details():
+    from blinkify.models import details, entry_from, resume_ms
+    ep = {"type": "episode", "uri": "spotify:episode:1", "id": "1", "name": "Ep", "release_date": "2026-12-01", "duration_ms": 600000,
+          "description": "Tom &amp; Ann <b>talk</b>.", "resume_point": {"fully_played": False, "resume_position_ms": 90000}}
+    assert entry_from(ep).cols[1] == "2026-12-01, heard 1:30"
+    assert resume_ms(ep) == 90000
+    assert "You: heard 1:30" in details(ep) and "Tom & Ann" in details(ep) and "<b>" not in details(ep)
+    ep["resume_point"] = {"fully_played": True, "resume_position_ms": 599000}
+    assert entry_from(ep).cols[1] == "2026-12-01, finished" and resume_ms(ep) == 0
+    assert resume_ms({"type": "track"}) == 0 and resume_ms(None) == 0
+
+
 def test_parse_link():
     from blinkify.models import parse_link
     assert parse_link("https://open.spotify.com/track/7iIKVmnzpCtywp7DH8ckxD") == ("track", "7iIKVmnzpCtywp7DH8ckxD")

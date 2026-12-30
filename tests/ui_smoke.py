@@ -17,6 +17,7 @@ import wx  # noqa: E402
 from blinkify import app as appmod  # noqa: E402
 from blinkify.config import Config  # noqa: E402
 from blinkify.lyrics import Lyrics  # noqa: E402
+from blinkify.models import View, static  # noqa: E402
 
 T = lambda n, a="Art": {"type": "track", "uri": f"spotify:track:{n}", "id": n, "name": f"Song {n}",  # noqa: E731
                          "artists": [{"name": a, "id": "a1", "uri": "spotify:artist:a1"}],
@@ -211,6 +212,31 @@ def main():
     step(lambda: check("picked song stays", f.lyrics.current_entry().id == "s1", f.lyrics.heading.GetLabel()))
     step(lambda: f.goto_tab(5))
     step(lambda: check("back to the playing song", line() == "second", f.lyrics.heading.GetLabel()))
+    # Podcasts go on where they were left, details open as text, genre alone searches, mixes and new releases load.
+    EP = {"type": "episode", "id": "e1", "uri": "spotify:episode:e1", "name": "Ep one", "duration_ms": 600000, "description": "About it",
+          "resume_point": {"fully_played": False, "resume_position_ms": 90000}}
+    played, shown = [], []
+    step(lambda: (setattr(FakeApi, "play", lambda self, **k: played.append(k)), f.library.push(View("Pod", static([appmod.entry_from(EP)]), context_uri="spotify:show:s"))))
+    step(lambda: f.play_from(f.library.view, 0))
+    step(lambda: check("episode goes on", played and played[-1].get("position_ms") == 90000 and played[-1].get("offset") == "spotify:episode:e1", played))
+    step(lambda: (delattr(FakeApi, "play"), setattr(f, "show_text", lambda title, text: shown.append((title, text))), f.cmd_details(f.library.view.entries[0])))
+    step(lambda: check("details", shown and "About it" in shown[0][1] and "heard 1:30" in shown[0][1], shown))
+    step(lambda: (f.query.SetValue(""), f.search_year.SetValue(""), f.search_type.SetSelection(1), f.search_genre.SetValue("synthwave")))
+    for _ in range(4):
+        step(lambda: None)
+    step(lambda: check("genre alone", f.search_list.view.title == 'Tracks for genre:"synthwave"', f.search_list.view.title))
+    step(lambda: (f.search_genre.SetValue(""), f.library.set_root(f.library_root())))
+    step(lambda: None)
+    step(lambda: f.library.push(next(e for e in f.library.view.entries if e.name == "Your mixes").open()))
+    step(lambda: None)
+    step(lambda: check("mixes", len(f.library.view.entries) >= 1 and "and more" in f.library.view.entries[0].name, rows(f.library)))
+    step(lambda: f.library.push(f.library.view.entries[0].open()))
+    step(lambda: None)
+    step(lambda: check("a mix has songs", f.library.view.entries and f.library.view.entries[0].kind == "track", rows(f.library)))
+    step(lambda: f.library.push(next(e for e in f.library_root().fetch(0)[0] if e.name == "New releases").open()))
+    step(lambda: f.library.push(f.library.view.entries[1].open()))
+    step(lambda: None)
+    step(lambda: check("new releases load", f.library.view.title == "New from everybody" and f.library.view.loaded, rows(f.library)))
     # Radio: started by hand, and taking over when what Blinkify played runs out.
     step(lambda: (FakeApi.calls.clear(), f.cmd_start_radio(f.now.current_entry())))
     step(lambda: None)

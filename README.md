@@ -6,9 +6,13 @@ I wanted to play Spotify without fighting its web interface, so I made Blinkify.
 
 **Plays music by itself.** Blinkify shows up as a device called "Blinkify" in your Spotify device list. You can still send playback to your phone or a speaker from the Devices tab whenever you like.
 
-**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each. Change the type or type a year (like 2020 or 1990-1999) and the results update on their own, so you never retype your search. Paste a Spotify link instead of words and it opens whatever the link points to.
+**Search.** Tracks, artists, albums, playlists, podcasts, episodes and audiobooks. Pick one type, or search everything and get the top few of each. Change the type, or type a year (like 2020 or 1990-1999) or a genre, and the results update on their own, so you never retype your search. A genre finds tracks and artists even without any words. Paste a Spotify link instead of words and it opens whatever the link points to.
 
 **Your library.** Playlists, liked songs, saved albums, artists you follow, podcasts, saved episodes, audiobooks, your top tracks and artists, and what you played recently.
+
+**Podcasts and audiobooks.** Each episode and chapter says how much of it you've heard. Press Enter and it goes on from there, also when you started it on your phone. Alt+Enter tells you what an episode is about, and works on albums, playlists and everything else too.
+
+**New releases and your mixes.** Both are in the Library. New releases has the albums of the last two weeks, by the artists you follow and play most or by everybody. Your mixes are new every day: each one starts from a song you like and mixes similar music with your own favourites.
 
 **Playlist editing.** Make new playlists, rename them, change the description and cover, add songs, remove them and move them around. If you delete a song by accident, Ctrl+Z puts it back.
 
@@ -60,6 +64,7 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | Ctrl+Shift+R | Go to the artist |
 | Ctrl+Shift+M | Go to the album or podcast |
 | Ctrl+Shift+C | Copy the Spotify link |
+| Alt+Enter | Details of the selected row |
 | Applications key | Every action for the selected row |
 | Delete | Remove a song from your own playlist |
 | Ctrl+Z | Put the removed song back |
@@ -72,7 +77,7 @@ Blinkify speaks short confirmations through your screen reader only while it's t
 
 ## What it can't do
 
-In 2026 Spotify cut a few things from the API for personal apps. Blinkify can't show artist top tracks, new releases, browse categories, other people's profiles or Spotify's own recommendations, and it can't download for offline listening. For an artist's popular tracks it runs a search instead, which gets surprisingly close, and Blinkify Radio stands in for recommendations.
+In 2026 Spotify cut a few things from the API for personal apps. Blinkify can't show artist top tracks, browse categories, other people's profiles or Spotify's own recommendations, and it can't download for offline listening. For an artist's popular tracks it runs a search instead, which gets surprisingly close, and Blinkify Radio and your mixes stand in for recommendations.
 
 ## Running from source
 

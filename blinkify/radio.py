@@ -72,10 +72,15 @@ def detect_themes(*texts):
     return found
 
 
+MIXES = 5
+MIX_ARTISTS = 20   # one search each, so not every artist somebody follows
+
+
 class Radio:
     def __init__(self, api):
         self.api = api
         self._top = None
+        self._mixes = {}   # song uri -> tracks, so a mix stays the same while Blinkify runs
         self.last_reason = ""
 
     def _safe(self, fn, *args, default=None, **kw):
@@ -89,6 +94,63 @@ class Radio:
             page = self._safe(self.api.top, "tracks", "medium_term", default={}) or {}
             self._top = [t for t in page.get("items", []) if t and t.get("uri")]
         return self._top
+
+    # -- mixes of the day ------------------------------------------------
+    def mix_seeds(self, day):
+        """The songs today's mixes start from: favourites by different artists, others every day."""
+        by_artist = {}
+        for t in self._top_tracks():
+            artist = ((t.get("artists") or [{}])[0]).get("id")
+            if artist:
+                by_artist.setdefault(artist, []).append(t)
+        rng = random.Random(str(day))
+        return [rng.choice(by_artist[a]) for a in rng.sample(list(by_artist), min(MIXES, len(by_artist)))]
+
+    def mix(self, seed, size=30):
+        """The song, similar music, and about one of your own favourites after every two new ones."""
+        if seed["uri"] not in self._mixes:
+            new, _reason = self.batch(seed, size=size * 2 // 3)
+            used = {seed["uri"]} | {t["uri"] for t in new}
+            near = {a.get("id") for t in [seed] + new for a in t.get("artists") or []}
+            known = [t for t in self._top_tracks() if t["uri"] not in used]
+            random.shuffle(known)
+            # Favourites by artists already in the mix come first: they fit it best.
+            known.sort(key=lambda t: not ({a.get("id") for a in t.get("artists") or []} & near))
+            out = [seed]
+            for i, t in enumerate(new):
+                out.append(t)
+                if i % 2 and known:
+                    out.append(known.pop(0))
+            if len(out) < 2:
+                out += known[:size - 1]
+            self._mixes[seed["uri"]] = out[:size]
+        return self._mixes[seed["uri"]]
+
+    # -- new releases ----------------------------------------------------
+    def new_albums(self):
+        """Albums of the last two weeks by the artists you play most and follow, newest first."""
+        artists = {}
+        top = self._safe(self.api.top, "artists", "medium_term", default={}) or {}
+        followed = self._safe(self.api.followed_artists, default={}) or {}
+        for a in (top.get("items") or []) + (followed.get("items") or []):
+            if a and a.get("id") and a.get("name"):
+                artists.setdefault(a["id"], a["name"])
+        found, error, worked = {}, None, False
+        for aid, name in list(artists.items())[:MIX_ARTISTS]:
+            try:
+                res = self.api.search('tag:new artist:"%s"' % name.replace('"', ""), ["album"], 0, 10) or {}
+                worked = True
+            except SpotifyError as e:
+                error = e
+                if e.status == 429:   # Spotify wants a pause: show what is there
+                    break
+                continue
+            for al in (res.get("albums") or {}).get("items") or []:
+                if al and aid in {a.get("id") for a in al.get("artists") or []}:   # not somebody with a similar name
+                    found[al["id"]] = al
+        if error and not worked:
+            raise error
+        return sorted(found.values(), key=lambda al: al.get("release_date") or "", reverse=True)
 
     def batch(self, seed, context_name="", size=20, exclude=()):
         """seed: a track object. Returns (tracks, reason)."""
