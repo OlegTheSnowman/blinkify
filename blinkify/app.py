@@ -735,22 +735,37 @@ class MainFrame(wx.Frame):
         elif entry.playable_item:
             self.play_from(view, index)
 
+    def _resume_at(self, entry):
+        """Worker thread. Where an episode or chapter was left, asked fresh: the row only
+        knows how far it was when the list was loaded. None starts from the beginning."""
+        if entry.kind not in ("episode", "chapter"):
+            return None
+        try:
+            now = self.api.playback() or {}
+            if (now.get("item") or {}).get("uri") == entry.uri and now.get("progress_ms"):
+                return now["progress_ms"]   # still loaded in the player, which knows best
+            entry.obj = {**entry.obj, **(self.api.item(entry.kind, entry.id) or {})}
+        except SpotifyError:
+            pass   # what the row knows is better than nothing
+        return resume_ms(entry.obj) or None
+
     def play_from(self, view, index):
         e = view.entries[index]
         uris = [x.uri for x in view.entries[index:] if x.playable_item and x.uri and not x.uri.startswith("spotify:local")][:200]
         ctx = view.context_uri if view.context_uri and not view.context_uri.startswith("spotify:artist") else ""
-        start = resume_ms(e.obj) or None   # an episode or chapter goes on where it was left
 
         def job():
+            start = self._resume_at(e)
             if ctx:
                 try:
                     self._play(context_uri=ctx, offset=e.uri, position_ms=start)
-                    return
+                    return start
                 except SpotifyError as err:
                     # Liked Songs has no official context; fall back to a list of URIs.
                     if ":collection" not in ctx or err.status not in (400, 403, 404) or "device" in str(err).lower():
                         raise
             self._play(uris=uris, position_ms=start)
+            return start
 
         self.announce_next = True
         self.last_uri = None
@@ -758,7 +773,7 @@ class MainFrame(wx.Frame):
         # The last song is known when everything is loaded (or for a plain list).
         last = uris[-1] if uris and (not ctx or view.next_cursor is None) else None
         self.session = {"total": max(1, total), "played": set(), "name": view.title, "last": last}
-        self.run(job, ok=lambda _: (
+        self.run(job, ok=lambda start: (
             self.status(f"Going on at {fmt_ms(start)}", speak=True) if start else self.status(f"Playing {e.name}"),
             self.poll_later(400)))
 
@@ -781,7 +796,7 @@ class MainFrame(wx.Frame):
                 self.play_from(lst.view, lst.selected_index())
             else:
                 self.announce_next = True
-                self.run(lambda: self._play(uris=[entry.uri], position_ms=resume_ms(entry.obj) or None), ok=lambda _: self.poll_later(400))
+                self.run(lambda: self._play(uris=[entry.uri], position_ms=self._resume_at(entry)), ok=lambda _: self.poll_later(400))
         elif entry.kind == "device":
             self.transfer_to(entry)
 

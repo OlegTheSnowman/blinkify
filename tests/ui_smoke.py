@@ -227,6 +227,12 @@ def main():
     step(lambda: (setattr(FakeApi, "play", lambda self, **k: played.append(k)), f.library.push(View("Pod", static([appmod.entry_from(EP)]), context_uri="spotify:show:s"))))
     step(lambda: f.play_from(f.library.view, 0))
     step(lambda: check("episode goes on", played and played[-1].get("position_ms") == 90000 and played[-1].get("offset") == "spotify:episode:e1", played))
+    # The row is old: Spotify knows a later position by now, and that one counts.
+    fresh = {**EP, "resume_point": {"fully_played": False, "resume_position_ms": 200000}}
+    real_item = FakeApi.item
+    step(lambda: (setattr(FakeApi, "item", lambda self, kind, i: fresh), f.play_from(f.library.view, 0)))
+    step(lambda: check("old row, fresh position", played[-1].get("position_ms") == 200000, played[-1]))
+    step(lambda: (setattr(FakeApi, "item", real_item), f.library.view.entries[0].obj.update(EP)))
     step(lambda: (delattr(FakeApi, "play"), setattr(f, "show_text", lambda title, text: shown.append((title, text))), f.cmd_details(f.library.view.entries[0])))
     step(lambda: check("details", shown and "About it" in shown[0][1] and "heard 1:30" in shown[0][1], shown))
     step(lambda: (f.query.SetValue(""), f.search_year.SetValue(""), f.search_type.SetSelection(1), f.search_genre.SetValue("synthwave")))
