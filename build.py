@@ -9,6 +9,7 @@ never wipes your settings or sign-in. dist\\Blinkify-win64.zip and its
 """
 
 import hashlib
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -19,6 +20,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 from blinkify import __version__  # noqa: E402
 
+# wx loads this by name at run time, so PyInstaller does not see it. Without it
+# wx reports WebView2 as missing, unless another program has the file on PATH.
+WEBVIEW2_LOADER = os.path.join(os.path.dirname(importlib.util.find_spec("wx").origin), "WebView2Loader.dll")
+
 TARGET = sys.argv[1] if len(sys.argv) > 1 else r"D:\apps\Blinkify"
 BUILD = os.path.join(ROOT, "build")
 DIST = os.path.join(ROOT, "dist")
@@ -28,6 +33,7 @@ def main():
     subprocess.check_call([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
         "--name", "Blinkify", "--collect-all", "accessible_output2",
+        "--add-binary", WEBVIEW2_LOADER + os.pathsep + ".",
         "--distpath", os.path.join(BUILD, "dist"), "--workpath", os.path.join(BUILD, "work"),
         "--specpath", BUILD, os.path.join(ROOT, "Blinkify.pyw"),
     ], cwd=ROOT)
