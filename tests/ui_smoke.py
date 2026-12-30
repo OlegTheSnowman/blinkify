@@ -5,6 +5,7 @@ a browser or a Spotify account. It cannot check real Spotify responses; run
 tests/live_check.py for that once you are signed in.
 """
 
+import ctypes
 import os
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import wx  # noqa: E402
 
 from blinkify import app as appmod  # noqa: E402
 from blinkify.config import Config  # noqa: E402
+from blinkify.lyrics import Lyrics  # noqa: E402
 
 T = lambda n, a="Art": {"type": "track", "uri": f"spotify:track:{n}", "id": n, "name": f"Song {n}",  # noqa: E731
                          "artists": [{"name": a, "id": "a1", "uri": "spotify:artist:a1"}],
@@ -113,6 +115,11 @@ def main():
     def rows(lst):
         return [lst.list.GetItemText(i) for i in range(lst.list.GetItemCount())]
 
+    def check(what, good, seen):
+        log.append((what, seen))
+        if not good:
+            errors.append(f"{what}: {seen!r}")
+
     steps = []
 
     def step(fn):
@@ -179,6 +186,31 @@ def main():
     step(lambda: None)
     step(lambda: None)
     step(lambda: log.append(("after year", f.search_list.view.title, f.FindFocus() is f.search_year)))
+    # Lyrics: timed ones open on the line being sung, a real Enter in the field seeks, a picked song stays.
+    # Emoji and long lines come first, so a wrong line position shows up.
+    def fake_find(track):
+        words = ["\U0001F3B5 " + "long " * 80, "", "second", "third"]
+        return Lyrics(words, [0, 30000, 60000, 90000], "Fake") if track["id"] != "s1" else None
+
+    def press_enter():
+        assert f.FindFocus() is f.lyrics.text, "lyrics not focused"
+        for msg in (0x100, 0x101):
+            ctypes.windll.user32.PostMessageW(f.lyrics.text.GetHandle(), msg, 13, 0)
+
+    def line():
+        return f.lyrics.text.GetRange(f.lyrics.text.GetInsertionPoint(), f.lyrics.text.GetLastPosition()).split("\n")[0]
+
+    step(lambda: (js.clear(), setattr(f.lyrics, "find", fake_find), f.poll()))
+    step(lambda: f.goto_tab(5))
+    step(lambda: check("opens on the line being sung", line() == "second", line()))
+    step(lambda: (f.lyrics._to_line(3), press_enter()))
+    step(lambda: check("Enter seeks to the line", "seek(90000)" in js, js[:]))
+    step(lambda: f.cmd_lyrics(appmod.entry_from(T("s1"))))
+    step(lambda: check("picked song without lyrics", f.lyrics.text.GetValue().startswith("No lyrics"), f.lyrics.text.GetValue()))
+    step(lambda: (setattr(f, "last_uri", None), f.poll()))
+    step(lambda: check("picked song stays", f.lyrics.current_entry().id == "s1", f.lyrics.heading.GetLabel()))
+    step(lambda: f.goto_tab(5))
+    step(lambda: check("back to the playing song", line() == "second", f.lyrics.heading.GetLabel()))
     # Radio: started by hand, and taking over when what Blinkify played runs out.
     step(lambda: (FakeApi.calls.clear(), f.cmd_start_radio(f.now.current_entry())))
     step(lambda: None)

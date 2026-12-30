@@ -16,6 +16,8 @@ I wanted to play Spotify without fighting its web interface, so I made Blinkify.
 
 **Blinkify Radio.** Press Ctrl+Shift+Enter on any song and Blinkify builds a mix of similar music. When an album or playlist you started runs out, it keeps going with more of the same feel (you can switch that off in Settings). Spotify doesn't give apps its recommendations anymore, so Blinkify rebuilds the idea from what's left. It looks for public playlists that hold the song or match its theme, counts which songs keep turning up with it, and mixes in the genre and your own top tracks. Christmas songs lead to more Christmas songs, lo-fi to more lo-fi. It skips what you heard recently and never plays one artist on loop.
 
+**Lyrics.** Ctrl+6 shows the words of the song that's playing and keeps up as songs change. It's a normal text field, so you read it with the arrow keys. Many lyrics come with times: then Ctrl+6 puts you on the line being sung, and Enter on any line plays the song from there. Ctrl+Y shows the lyrics of a song in a list without playing it. Spotify doesn't give apps its lyrics, so they come from [LRCLIB](https://lrclib.net), or [lyrics.ovh](https://lyrics.ovh) when LRCLIB has nothing. Blinkify sends them the song's title, artist, album and length, only while the Lyrics tab is open, and never saves the lyrics. Some songs have none.
+
 **Queue and devices.** See what's coming up, add to the queue, and move playback between devices.
 
 **Updates itself.** When a new version is out on GitHub, Blinkify asks if you want it, downloads it and restarts. Your settings stay put.
@@ -32,7 +34,7 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 
 | Keys | What they do |
 | --- | --- |
-| Ctrl+1 to Ctrl+5 | Now playing, Search, Library, Queue, Devices |
+| Ctrl+1 to Ctrl+6 | Now playing, Search, Library, Queue, Devices, Lyrics |
 | Ctrl+L | Jump to the search box |
 | Escape | Play or pause |
 | Alt+Right, Alt+Left | Next track, previous track |
@@ -51,6 +53,9 @@ Microsoft Edge WebView2 needs to be installed for the built-in player. Windows 1
 | Ctrl+Q | Add to the queue |
 | Ctrl+S | Save or remove from your library, follow or unfollow |
 | Ctrl+Shift+Enter | Start Blinkify Radio from a song |
+| Ctrl+Y | Lyrics of the selected song |
+| Enter in the lyrics | Play the song from that line |
+| Ctrl+Plus, Ctrl+Minus in the lyrics | Bigger or smaller text |
 | Ctrl+Shift+A | Add to a playlist |
 | Ctrl+Shift+R | Go to the artist |
 | Ctrl+Shift+M | Go to the album or podcast |
@@ -75,4 +80,4 @@ You need Python 3.12 or newer. Run `pip install -r requirements.txt`, then `pyth
 
 ## Tests
 
-`python tests/test_offline.py` checks the Spotify client and the sign-in against faked answers. `python tests/run_hidden.py tests/ui_smoke.py` opens the whole window on a separate hidden desktop and clicks through the main actions with a fake Spotify. You won't see any windows, and your screen reader won't announce anything. The built-in player can't start on a hidden desktop, so test that one in a normal session. `python tests/live_check.py` makes read-only calls to the real Spotify with your saved sign-in, and tells you if any of them fail.
+`python tests/test_lyrics.py` checks how lyrics are matched and timed, without a network. `python tests/test_offline.py` checks the Spotify client and the sign-in against faked answers. `python tests/run_hidden.py tests/ui_smoke.py` opens the whole window on a separate hidden desktop and clicks through the main actions with a fake Spotify. You won't see any windows, and your screen reader won't announce anything. The built-in player can't start on a hidden desktop, so test that one in a normal session. `python tests/live_check.py` makes read-only calls to the real Spotify with your saved sign-in, and tells you if any of them fail.

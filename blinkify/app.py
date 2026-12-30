@@ -12,6 +12,7 @@ from blinkify.api import Spotify, SpotifyError
 from blinkify.auth import Auth, AuthError
 from blinkify.config import Config
 from blinkify.itemlist import ItemList
+from blinkify.lyricsview import LyricsView
 from blinkify.models import (Entry, View, entry_from, fmt_ms, item_count, names, paged, parse_link, section, static,
                              unique_songs)
 from blinkify.nowplaying import REPEAT_STATES, NowPlaying
@@ -26,7 +27,7 @@ MEDIA_KEYS = [(0xB3, "cmd_play_pause"), (0xB0, "cmd_next"), (0xB1, "cmd_previous
 HELP_TEXT = """Blinkify keyboard shortcuts
 
 Tabs
-Ctrl+1 Now playing, Ctrl+2 Search, Ctrl+3 Library, Ctrl+4 Queue, Ctrl+5 Devices.
+Ctrl+1 Now playing, Ctrl+2 Search, Ctrl+3 Library, Ctrl+4 Queue, Ctrl+5 Devices, Ctrl+6 Lyrics.
 Ctrl+L puts you in the search box. Ctrl+Tab also moves between tabs.
 In Search, changing the type or the year runs the search again right away.
 Paste a Spotify link in the search box and press Enter to open what it points to.
@@ -54,6 +55,13 @@ Ctrl+Shift+A adds to a playlist. Ctrl+Shift+R goes to the artist, Ctrl+Shift+M t
 Ctrl+Shift+C copies the Spotify link.
 The Applications key or Shift+F10 opens a menu with every action for the selected row.
 
+Lyrics
+Ctrl+6 shows the lyrics of the playing song and follows it from song to song.
+When the lyrics are timed, Ctrl+6 puts you on the line being sung, and Enter on a line plays the song from there.
+Ctrl+Y in a list shows the lyrics of the selected song without playing it. Ctrl+6 goes back to the playing one.
+Ctrl+Plus and Ctrl+Minus change the text size. F5 looks for the lyrics again.
+Lyrics come from LRCLIB and lyrics.ovh, not from Spotify, so some songs have none.
+
 In your own playlists
 Delete removes the selected song. Ctrl+Z puts the last removed song back.
 Ctrl+Shift+Up and Ctrl+Shift+Down move the selected song.
@@ -80,6 +88,7 @@ class MainFrame(wx.Frame):
         self.closing = False
         self.polling = False
         self.last_uri = None
+        self._state_at = 0.0   # when progress_ms was true
         self.announce_next = False
         self.undo = None
         self.editable_playlists = None
@@ -166,8 +175,10 @@ class MainFrame(wx.Frame):
         restart.Bind(wx.EVT_BUTTON, lambda e: self.restart_player())
         refresh.Bind(wx.EVT_BUTTON, lambda e: self.devices_list.refresh())
 
+        self.lyrics = LyricsView(self.book, self)
+
         for page, label in ((self.now, "Now playing"), (sp, "Search"), (self.library, "Library"),
-                            (self.queue_list, "Queue"), (dp, "Devices")):
+                            (self.queue_list, "Queue"), (dp, "Devices"), (self.lyrics, "Lyrics")):
             self.book.AddPage(page, label)
         self.lists = {1: self.search_list, 2: self.library, 3: self.queue_list, 4: self.devices_list}
         self.book.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.on_tab)
@@ -219,6 +230,7 @@ class MainFrame(wx.Frame):
             ("&Save or remove from library\tCtrl+S", lambda: self.cmd_toggle_save(self.current_entry())),
             ("Add to p&laylist...\tCtrl+Shift+A", lambda: self.cmd_add_to_playlist(self.current_entry())),
             ("Start &radio from this song\tCtrl+Shift+Enter", lambda: self.cmd_start_radio(self.current_entry())),
+            ("L&yrics\tCtrl+Y", lambda: self.cmd_lyrics(self.current_entry())),
             ("Go to &artist\tCtrl+Shift+R", lambda: self.cmd_go_artist(self.current_entry())),
             ("Go to al&bum or podcast\tCtrl+Shift+M", lambda: self.cmd_go_album(self.current_entry())),
             ("&Copy Spotify link\tCtrl+Shift+C", lambda: self.cmd_copy_link(self.current_entry())),
@@ -236,6 +248,7 @@ class MainFrame(wx.Frame):
             ("&Library\tCtrl+3", lambda: self.goto_tab(2)),
             ("&Queue\tCtrl+4", lambda: self.goto_tab(3)),
             ("&Devices\tCtrl+5", lambda: self.goto_tab(4)),
+            ("&Lyrics\tCtrl+6", lambda: self.goto_tab(5)),
             ("Search bo&x\tCtrl+L", self.focus_search),
             None,
             ("Go &back (Backspace)", self.cmd_back),
@@ -292,6 +305,8 @@ class MainFrame(wx.Frame):
     def current_entry(self):
         if self.book.GetSelection() == 0:
             return self.now.current_entry()
+        if self.book.GetSelection() == 5:
+            return self.lyrics.current_entry()
         lst = self.current_list()
         return lst.selected() if lst else None
 
@@ -299,6 +314,9 @@ class MainFrame(wx.Frame):
         self.book.SetSelection(i)
         if i == 0:
             self.now.info.SetFocus()
+        elif i == 5:
+            self.lyrics.text.SetFocus()
+            self.lyrics.show_playing()
         elif i == 1 and (self.search_list.view is None or self.FindFocus() is not self.search_list.list):
             self.query.SetFocus()
             self.query.SelectAll()
@@ -316,6 +334,8 @@ class MainFrame(wx.Frame):
                 self.queue_list.refresh()
             elif event.GetSelection() == 4:
                 self.devices_list.refresh()
+            elif event.GetSelection() == 5:
+                self.lyrics.shown()
         event.Skip()
 
     def show_text(self, title, text):
@@ -471,7 +491,14 @@ class MainFrame(wx.Frame):
             self.timer.Start(1500 if event.GetActive() else 5000)
         event.Skip()
 
+    def position_ms(self):
+        """Where the song is now, counting on from what was last reported."""
+        st = self.now.state or {}
+        gone = (time.time() - self._state_at) * 1000 if st.get("is_playing") else 0
+        return int(st.get("progress_ms") or 0) + int(gone)
+
     def on_state(self, state):
+        self._state_at = time.time()
         dev = (state or {}).get("device") or {}
         if self.local_active() and dev:
             # The built-in player's fades change the volume Spotify reports, so
@@ -498,6 +525,7 @@ class MainFrame(wx.Frame):
         self.maybe_extend_radio(state, item)
         if uri != self.last_uri:
             self.last_uri = uri
+            self.lyrics.song_changed(item, self.announce_next)
             if uri and not uri.startswith("spotify:local"):
                 self.run(self.api.library_contains, [uri],
                          ok=lambda res, u=uri: self.now.set_saved(bool(res and res[0])) if u == self.last_uri else None,
@@ -578,6 +606,9 @@ class MainFrame(wx.Frame):
             self._cmd(self.api.previous)
 
     def cmd_seek(self, ms, say=None):
+        if self.now.state:
+            self.now.state["progress_ms"] = int(ms)
+            self._state_at = time.time()
         if self.local_active():
             self._local(f"seek({int(ms)})", say=say)
         else:
@@ -589,7 +620,6 @@ class MainFrame(wx.Frame):
             self.status("Nothing is playing.", speak=True)
             return
         target = max(0, int(st.get("progress_ms") or 0) + direction * int(self.config["seek_seconds"]) * 1000)
-        st["progress_ms"] = target
         self.cmd_seek(target, say=fmt_ms(target))
 
     def cmd_go_to_time(self):
@@ -762,6 +792,16 @@ class MainFrame(wx.Frame):
         else:
             self.status("Only tracks, episodes and albums can go in the queue.", speak=True)
 
+    def cmd_lyrics(self, entry):
+        """Lyrics of the given song, without playing it."""
+        if entry is None or entry.kind != "track" or not entry.obj:
+            self.status("Pick a song to see its lyrics.", speak=True)
+            return
+        self.lyrics.follow = False   # switching tabs must not load the playing song first
+        self.book.SetSelection(5)
+        self.lyrics.text.SetFocus()
+        self.lyrics.show_track(entry.obj)
+
     def cmd_toggle_save(self, entry):
         if entry is None or not entry.saveable:
             self.status("This cannot be saved to your library.", speak=True)
@@ -918,6 +958,8 @@ class MainFrame(wx.Frame):
                 add("Add to playlist...\tCtrl+Shift+A", lambda: self.cmd_add_to_playlist(entry))
             if entry.kind == "track":
                 add("Start radio from this song\tCtrl+Shift+Enter", lambda: self.cmd_start_radio(entry))
+            if entry.kind == "track":
+                add("Lyrics\tCtrl+Y", lambda: self.cmd_lyrics(entry))
             if entry.kind in ("track", "album"):
                 add("Go to artist\tCtrl+Shift+R", lambda: self.cmd_go_artist(entry))
             if entry.kind in ("track", "episode"):
@@ -956,6 +998,8 @@ class MainFrame(wx.Frame):
     def cmd_refresh(self):
         if self.book.GetSelection() == 0:
             self.poll()
+        elif self.book.GetSelection() == 5:
+            self.lyrics.reload()
         elif self.current_list():
             self.current_list().refresh()
 
