@@ -232,6 +232,17 @@ def main():
     real_item = FakeApi.item
     step(lambda: (setattr(FakeApi, "item", lambda self, kind, i: fresh), f.play_from(f.library.view, 0)))
     step(lambda: check("old row, fresh position", played[-1].get("position_ms") == 200000, played[-1]))
+    # Ctrl+Enter on the podcast: the paused episode goes on; with another thing loaded, the begun one.
+    SHOW = appmod.entry_from({"type": "show", "id": "s", "uri": "spotify:show:s", "name": "Pod"})
+    real_playback = FakeApi.playback
+    paused = {"is_playing": False, "progress_ms": 123000, "item": {**EP, "id": "e2", "uri": "spotify:episode:e2"},
+              "device": {"id": "d1", "name": "Desk"}, "context": {"type": "show", "uri": "spotify:show:s"}}
+    step(lambda: (setattr(FakeApi, "playback", lambda self: paused), f.cmd_play_item(SHOW)))
+    step(lambda: check("paused podcast goes on", (played[-1].get("offset"), played[-1].get("position_ms")) == ("spotify:episode:e2", 123000), played[-1]))
+    step(lambda: (setattr(FakeApi, "playback", real_playback),
+                  setattr(FakeApi, "show_episodes", lambda self, i, offset=0: page([{**EP, "id": "new", "uri": "spotify:episode:new", "resume_point": {}}, EP])),
+                  f.cmd_play_item(SHOW)))
+    step(lambda: check("begun episode goes on", (played[-1].get("offset"), played[-1].get("position_ms")) == ("spotify:episode:e1", 90000), played[-1]))
     step(lambda: (setattr(FakeApi, "item", real_item), f.library.view.entries[0].obj.update(EP)))
     step(lambda: (delattr(FakeApi, "play"), setattr(f, "show_text", lambda title, text: shown.append((title, text))), f.cmd_details(f.library.view.entries[0])))
     step(lambda: check("details", shown and "About it" in shown[0][1] and "heard 1:30" in shown[0][1], shown))

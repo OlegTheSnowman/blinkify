@@ -735,6 +735,27 @@ class MainFrame(wx.Frame):
         elif entry.playable_item:
             self.play_from(view, index)
 
+    def _resume_in(self, entry):
+        """Worker thread. (uri, position) to go on with in a podcast or audiobook. Left to
+        itself, Spotify starts these at a place of its own. (None, None) if nothing was begun."""
+        if entry.kind not in ("show", "audiobook"):
+            return None, None
+        try:
+            now = self.api.playback() or {}
+            item = now.get("item") or {}
+            homes = [(now.get("context") or {}).get("uri"), (item.get("show") or {}).get("uri"),
+                     (item.get("audiobook") or {}).get("uri")]
+            if entry.uri in homes and item.get("uri"):
+                return item["uri"], now.get("progress_ms") or None
+            fetch = self.api.show_episodes if entry.kind == "show" else self.api.audiobook_chapters
+            begun = [x for x in (fetch(entry.id) or {}).get("items") or [] if x and resume_ms(x)]
+        except SpotifyError:
+            return None, None
+        if not begun:
+            return None, None
+        part = begun[0] if entry.kind == "show" else begun[-1]   # newest episode, furthest chapter
+        return part["uri"], resume_ms(part)
+
     def _resume_at(self, entry):
         """Worker thread. Where an episode or chapter was left, asked fresh: the row only
         knows how far it was when the list was loaded. None starts from the beginning."""
@@ -788,8 +809,14 @@ class MainFrame(wx.Frame):
             else:
                 total = 10 if entry.kind == "artist" else None   # an artist plays their top 10
             self.session = {"total": total, "played": set(), "name": entry.name, "last": None} if total else None
-            self.run(lambda: self._play(context_uri=entry.uri),
-                     ok=lambda _: (self.status(f"Playing {entry.name}"), self.poll_later(400)))
+
+            def job():
+                part, start = self._resume_in(entry)
+                self._play(context_uri=entry.uri, offset=part, position_ms=start)
+                return start
+            self.run(job, ok=lambda start: (
+                self.status(f"Going on at {fmt_ms(start)}", speak=True) if start else self.status(f"Playing {entry.name}"),
+                self.poll_later(400)))
         elif entry.playable_item:
             lst = self.current_list()
             if lst and lst.selected() is entry:
