@@ -35,7 +35,7 @@ window.onerror = m => post({type: 'error', kind: 'script', message: String(m)});
 window.onSpotifyWebPlaybackSDKReady = () => {
   const player = new Spotify.Player({
     name: %(name)s,
-    volume: 1.0,
+    volume: %(volume)s,
     getOAuthToken: async cb => {
       try {
         const r = await fetch('/%(secret)s/token', {cache: 'no-store'});
@@ -53,7 +53,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   player.connect().then(ok => post({type: 'connect', ok}));
   // Volume fades. The SDK plays one stream at a time, so instead of a true
   // crossfade the track end fades out and the next track fades in.
-  let base = 1.0, smooth = true, fadeMs = 0, current = 0, rampId = 0, lastTrack = null, endFading = false, lastPos = 0;
+  let base = %(volume)s, smooth = true, fadeMs = 0, current = 0, rampId = 0, lastTrack = null, endFading = false, lastPos = 0;
   const setVol = v => { current = Math.max(0, Math.min(1, v)); return player.setVolume(current); };
   const ramp = (to, ms) => new Promise(done => {
     const id = ++rampId, from = current, steps = Math.max(1, Math.round(ms / 30));
@@ -108,7 +108,9 @@ class WebPlayer:
     on_event(dict) is called on the UI thread for every message from the page.
     """
 
-    def __init__(self, auth, on_event):
+    def __init__(self, auth, on_event, volume=lambda: 100):
+        """volume() is asked each time the page loads: the percentage to start with."""
+        self.volume = volume
         self.auth = auth
         self.on_event = on_event
         self.device_id = None
@@ -127,12 +129,13 @@ class WebPlayer:
     def _start_server(self):
         secret = self._secret
         auth = self.auth
-        page = (PAGE % {"name": json.dumps(DEVICE_NAME), "secret": secret}).encode("utf-8")
+        volume = self.volume
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == f"/{secret}/":
-                    self._send(200, "text/html; charset=utf-8", page)
+                    page = PAGE % {"name": json.dumps(DEVICE_NAME), "secret": secret, "volume": f"{volume() / 100:.2f}"}
+                    self._send(200, "text/html; charset=utf-8", page.encode("utf-8"))
                 elif self.path == f"/{secret}/token":
                     try:
                         token = auth.access_token()

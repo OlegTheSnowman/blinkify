@@ -87,7 +87,7 @@ class MainFrame(wx.Frame):
         self.auth = Auth(config)
         self.api = Spotify(self.auth)
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
-        self.player = WebPlayer(self.auth, self.on_player_event)
+        self.player = WebPlayer(self.auth, self.on_player_event, lambda: self.config["player_volume"])
         self.me = None
         self.closing = False
         self.polling = False
@@ -434,8 +434,9 @@ class MainFrame(wx.Frame):
     def on_player_event(self, msg):
         kind = msg.get("type")
         if kind == "ready":
-            self._page_vol = None   # a fresh player page starts at full volume
+            self._page_vol = self.config["player_volume"]   # what the page started with: the last volume used here
             self.configure_player()
+            self.player.run_js(f"setBase({self._page_vol / 100:.2f})")
             self.set_player_info(f"Ready. It shows up as {DEVICE_NAME} in the device list.")
             self.status("Built-in player is ready.")
             if self.book.GetSelection() == 4:
@@ -673,6 +674,9 @@ class MainFrame(wx.Frame):
             return
         self._vol_inflight = True
         value = self._vol_target
+        # Kept for the next start, once the keys have stopped. Other devices keep their own.
+        if self.local_active() and value != self.config["player_volume"]:
+            self.config["player_volume"] = value
 
         def done(_=None):
             self._vol_inflight = False

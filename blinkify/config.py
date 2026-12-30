@@ -28,6 +28,7 @@ DEFAULTS = {
     "smooth_controls": True,
     "fade_seconds": 4,
     "autoplay": True,
+    "player_volume": 100,
     "lyrics_font_size": 14,
 }
 

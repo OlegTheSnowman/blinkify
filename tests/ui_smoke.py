@@ -174,6 +174,14 @@ def main():
     step(lambda: (js.clear(), f.poll()))
     step(lambda: f.poll())
     step(lambda: log.append(("local after faded reports", f.now.state["device"]["volume_percent"], js[:], f.GetTitle())))
+    # The volume of the built-in player is there again after a restart.
+    step(lambda: (js.clear(), f.cmd_volume(30)))
+    for _ in range(3):
+        step(lambda: None)
+    step(lambda: check("volume saved", Config(cfg.path)["player_volume"] == 30, Config(cfg.path)["player_volume"]))
+    step(lambda: (js.clear(), f.on_player_event({"type": "ready"})))
+    step(lambda: check("starts at the saved volume", "setBase(0.30)" in js and f._page_vol == 30, js[:]))
+    step(lambda: f.cmd_volume(55))
     # Live filters: change type and year without pressing Enter.
     step(lambda: (f.goto_tab(1), f.query.SetValue("christmas hits"), f.do_search(), f.search_type.SetSelection(1),
                   wx.PostEvent(f.search_type, wx.CommandEvent(wx.wxEVT_CHOICE, f.search_type.GetId()))))
