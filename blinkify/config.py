@@ -29,6 +29,7 @@ DEFAULTS = {
     "fade_seconds": 4,
     "autoplay": True,
     "player_volume": 100,
+    "last_parts": {},   # podcast or audiobook uri -> the episode or chapter heard last
     "lyrics_font_size": 14,
 }
 

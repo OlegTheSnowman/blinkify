@@ -537,6 +537,7 @@ class MainFrame(wx.Frame):
         self.maybe_extend_radio(state, item)
         if uri != self.last_uri:
             self.last_uri = uri
+            self._remember_part(state, item)
             self.lyrics.song_changed(item, self.announce_next)
             if uri and not uri.startswith("spotify:local"):
                 self.run(self.api.library_contains, [uri],
@@ -545,6 +546,21 @@ class MainFrame(wx.Frame):
             if uri and self.announce_next:
                 self.announce_next = False
                 speech.speak(self.describe_item(item))
+
+    @staticmethod
+    def _homes(state):
+        """The podcast or audiobook the playing item belongs to, as uris."""
+        item = (state or {}).get("item") or {}
+        found = [((state or {}).get("context") or {}).get("uri"), (item.get("show") or {}).get("uri"),
+                 (item.get("audiobook") or {}).get("uri")]
+        return [u for u in found if u and u.split(":")[1] in ("show", "audiobook")]
+
+    def _remember_part(self, state, item):
+        """Which episode of a podcast came last. Spotify only keeps how far each one got."""
+        for home in self._homes(state)[:1]:
+            parts = {k: v for k, v in self.config["last_parts"].items() if k != home}
+            parts[home] = item["uri"]
+            self.config["last_parts"] = dict(list(parts.items())[-200:])
 
     @staticmethod
     def describe_title(item):
@@ -743,17 +759,20 @@ class MainFrame(wx.Frame):
         try:
             now = self.api.playback() or {}
             item = now.get("item") or {}
-            homes = [(now.get("context") or {}).get("uri"), (item.get("show") or {}).get("uri"),
-                     (item.get("audiobook") or {}).get("uri")]
-            if entry.uri in homes and item.get("uri"):
+            if entry.uri in self._homes(now) and item.get("uri"):
                 return item["uri"], now.get("progress_ms") or None
+            last = self.config["last_parts"].get(entry.uri)
+            if last:
+                kind = "episode" if entry.kind == "show" else "chapter"
+                return last, resume_ms(self.api.item(kind, last.split(":")[-1])) or None
             fetch = self.api.show_episodes if entry.kind == "show" else self.api.audiobook_chapters
             begun = [x for x in (fetch(entry.id) or {}).get("items") or [] if x and resume_ms(x)]
         except SpotifyError:
             return None, None
         if not begun:
             return None, None
-        part = begun[0] if entry.kind == "show" else begun[-1]   # newest episode, furthest chapter
+        # Podcasts are listed newest first or oldest first, so go by the date.
+        part = max(begun, key=lambda x: x.get("release_date") or "") if entry.kind == "show" else begun[-1]
         return part["uri"], resume_ms(part)
 
     def _resume_at(self, entry):

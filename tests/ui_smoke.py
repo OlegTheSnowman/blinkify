@@ -240,9 +240,14 @@ def main():
     step(lambda: (setattr(FakeApi, "playback", lambda self: paused), f.cmd_play_item(SHOW)))
     step(lambda: check("paused podcast goes on", (played[-1].get("offset"), played[-1].get("position_ms")) == ("spotify:episode:e2", 123000), played[-1]))
     step(lambda: (setattr(FakeApi, "playback", real_playback),
-                  setattr(FakeApi, "show_episodes", lambda self, i, offset=0: page([{**EP, "id": "new", "uri": "spotify:episode:new", "resume_point": {}}, EP])),
-                  f.cmd_play_item(SHOW)))
+                  setattr(FakeApi, "show_episodes", lambda self, i, offset=0: page([{**EP, "id": "old", "uri": "spotify:episode:old", "release_date": "2009-05-04"},
+                                                                                   {**EP, "release_date": "2010-10-18"}])),
+                  cfg.update(last_parts={}), f.cmd_play_item(SHOW)))
     step(lambda: check("begun episode goes on", (played[-1].get("offset"), played[-1].get("position_ms")) == ("spotify:episode:e1", 90000), played[-1]))
+    # An episode that played before is remembered, also when others were begun.
+    step(lambda: (setattr(f, "last_uri", None), f.on_state(paused), f.cmd_play_item(SHOW)))
+    step(lambda: check("last heard episode goes on", (played[-1].get("offset"), played[-1].get("position_ms")) == ("spotify:episode:e2", 200000)
+                       and Config(cfg.path)["last_parts"] == {"spotify:show:s": "spotify:episode:e2"}, (played[-1], cfg["last_parts"])))
     step(lambda: (setattr(FakeApi, "item", real_item), f.library.view.entries[0].obj.update(EP)))
     step(lambda: (delattr(FakeApi, "play"), setattr(f, "show_text", lambda title, text: shown.append((title, text))), f.cmd_details(f.library.view.entries[0])))
     step(lambda: check("details", shown and "About it" in shown[0][1] and "heard 1:30" in shown[0][1], shown))
